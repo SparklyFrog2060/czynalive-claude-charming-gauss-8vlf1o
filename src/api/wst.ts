@@ -11,6 +11,7 @@ import {
     type StopDepartureTuple,
     type StopTuple,
     type StopTupleDetailed,
+    type TripTuple,
     type TripTupleDetailed,
     type ItineraryTuple,
     type ItineraryStop,
@@ -33,15 +34,20 @@ type KpDepartureRow = {
     platform?: string;
     line_name: string;
     vehicle_type?: number;
+    vehicle_attributes?: string[];
     trip_id: number;
+    trip_index?: number;
     trip_execution_id?: string;
 };
+
+type KpDeviation = { title?: string; name?: string; description?: string; text?: string; message?: string };
 
 type KpDeparturesResponse = {
     timestamp: number;
     rows: KpDepartureRow[];
     directions: Record<string, string>;
     station_name?: string;
+    deviations?: Record<string, KpDeviation>;
 };
 
 type KpTripExecutionResponse = {
@@ -59,12 +65,32 @@ type KpTripExecutionResponse = {
     next_departure_index?: number;
 };
 
-const wstTripExecutionIds = new WeakMap<StopDepartureTuple[typeof EStopDepartureTuple.trip], string>();
-export const wstTripExecutionId = (trip: StopDepartureTuple[typeof EStopDepartureTuple.trip]) => wstTripExecutionIds.get(trip);
+// Extra KP board data carried alongside a WST departure tuple (the tuple shape
+// is shared with other providers, so it cannot hold these fields directly).
+export type WstDepartureInfo = { executionId?: string; attributes: string[]; nextStop?: string; atStop: boolean };
+const wstDepartureInfos = new WeakMap<TripTuple, WstDepartureInfo>();
+export const wstDepartureInfo = (trip: TripTuple): WstDepartureInfo | undefined => wstDepartureInfos.get(trip);
+export const wstTripExecutionId = (trip: TripTuple) => wstDepartureInfos.get(trip)?.executionId;
+
+export const wstDeviationList = (payload: KpDeparturesResponse): string[] =>
+    Object.values(payload.deviations ?? {})
+        .map((entry) => entry.title ?? entry.name ?? entry.message ?? entry.description ?? entry.text ?? "")
+        .filter((text) => text.length > 0);
 
 const WST_EXEC_VEHICLE_PREFIX = "3:wst_";
 export const wstExecutionVehicleId = (executionId: string) => `${WST_EXEC_VEHICLE_PREFIX}${executionId}`;
 export const wstExecutionIdFromVehicleId = (vehicleId: string) => vehicleId.startsWith(WST_EXEC_VEHICLE_PREFIX) ? vehicleId.slice(WST_EXEC_VEHICLE_PREFIX.length) : null;
+
+// Stable identity of a WST bus (line + brigade) for favourites; the concrete trip
+// execution id changes with every course, so it cannot be stored.
+const WST_BLOCK_VEHICLE_PREFIX = "3:wstb_";
+export const wstBlockVehicleId = (line: string, brigade: string) => `${WST_BLOCK_VEHICLE_PREFIX}${line}/${brigade}`;
+export const wstBlockFromVehicleId = (vehicleId: string): { line: string; brigade: string } | null => {
+    if (!vehicleId.startsWith(WST_BLOCK_VEHICLE_PREFIX)) return null;
+    const rest = vehicleId.slice(WST_BLOCK_VEHICLE_PREFIX.length);
+    const slash = rest.lastIndexOf("/");
+    return slash > 0 ? { line: rest.slice(0, slash), brigade: rest.slice(slash + 1) } : null;
+};
 
 
 const WST_STOP_ID = /^\d+:\d+$/;
@@ -118,6 +144,11 @@ const routeTupleForLine = (lineName: string, headsign: string, feed: WstFeed): R
 const mapKpRow = (row: KpDepartureRow, stopId: string, serverRefSec: number, fetchedAtMs: number, feed: WstFeed, directions: Record<string, string>): StopDepartureTuple => {
     const headsign = directions[String(row.direction_id)] ?? "";
     const route = routeTupleForLine(row.line_name, headsign, feed);
+    // `trip_index` is this stop's 0-based position in the trip, so the next stop
+    // comes straight from the GTFS stop_times (no extra request).
+    const tripRows = row.trip_id ? feed.stopTimesByTrip.get(String(row.trip_id)) : undefined;
+    const nextRow = tripRows && row.trip_index !== undefined ? tripRows[row.trip_index + 1] : undefined;
+    const nextStop = nextRow ? stopOf(feed, nextRow.stop_id)?.[EStopTuple.stopName] : undefined;
     // GTFS is the sole source of the planned time. Match the API's actual
     // trip_id and this exact stop; never substitute a neighbouring timetable
     // row or prefer the API's static_time over the project schedule.
@@ -131,7 +162,12 @@ const mapKpRow = (row: KpDepartureRow, stopId: string, serverRefSec: number, fet
     const status = row.canceled ? StopDepartureStatus.Cancelled : realtime || row.at_stop ? StopDepartureStatus.OnTrip : StopDepartureStatus.Scheduled;
     const brigade = row.trip_execution_id?.split("/")[1]?.split(":")[0] ?? "";
     const trip: StopDepartureTuple[typeof EStopDepartureTuple.trip] = [String(row.trip_id), "krakow", route, headsign, brigade, "", []];
-    if (row.trip_execution_id) wstTripExecutionIds.set(trip, row.trip_execution_id);
+    wstDepartureInfos.set(trip, {
+        executionId: row.trip_execution_id,
+        attributes: row.vehicle_attributes ?? [],
+        nextStop,
+        atStop: !!row.at_stop,
+    });
     const departure: StopDepartureTuple[typeof EStopDepartureTuple.departure] = [scheduledDeparture, delay, status, row.platform ?? "", 0];
     return [trip, null, departure];
 };
@@ -266,21 +302,21 @@ const loadWstVehicle = async (executionId: string, feed: WstFeed, signal?: Abort
 const coordKey = (position: VehiclePosition) =>
     `${position[EVehiclePosition.location][0].toFixed(5)}:${position[EVehiclePosition.location][1].toFixed(5)}`;
 
-// All Wieliczka buses: discover trip executions from the stop boards (the KP API
-// offers no public vehicle list), then read their GPS. Running trips win over the
-// future trips of the same physical bus, so one bus is plotted only once.
-export const loadWstVehicles = async (signal?: AbortSignal): Promise<VehiclePosition[]> => {
-    const feed = await loadFeed();
-    // Near-terminus stops are listed by every running bus (they are ahead of it),
-    // so the last stops of each trip cover all lines with a handful of requests.
-    const stopIds = new Set<string>();
-    for (const trip of feed.trips) {
+// Near-terminus stops are listed by every running bus (they are ahead of it), so
+// the last stops of each trip cover all lines with a handful of requests.
+const wstDiscoveryStops = (feed: WstFeed, trips: TripRecord[]) => {
+    const ids = new Set<string>();
+    for (const trip of trips) {
         const rows = tripTimes(feed, trip.trip_id);
-        for (let index = Math.max(0, rows.length - 3); index < rows.length; index++) stopIds.add(rows[index].stop_id);
+        for (let index = Math.max(0, rows.length - 3); index < rows.length; index++) ids.add(rows[index].stop_id);
     }
-    const discoveryStops = [...stopIds];
+    return [...ids];
+};
+
+const wstExecutionCandidates = async (feed: WstFeed, signal?: AbortSignal, trips: TripRecord[] = feed.trips): Promise<string[]> => {
+    const stops = wstDiscoveryStops(feed, trips);
     const batches: string[][] = [];
-    for (let index = 0; index < discoveryStops.length; index += WST_STOP_BATCH) batches.push(discoveryStops.slice(index, index + WST_STOP_BATCH));
+    for (let index = 0; index < stops.length; index += WST_STOP_BATCH) batches.push(stops.slice(index, index + WST_STOP_BATCH));
     const pages = await Promise.all(batches.map((batch) => fetchStopBatch(batch, signal)));
     const executions = new Set<string>();
     for (const page of pages) {
@@ -288,7 +324,31 @@ export const loadWstVehicles = async (signal?: AbortSignal): Promise<VehiclePosi
             for (const row of place.rows ?? []) if (row.trip_execution_id) executions.add(row.trip_execution_id);
         }
     }
-    const loaded = (await Promise.all([...executions].slice(0, 40).map((executionId) => loadWstVehicle(executionId, feed, signal).catch(() => null)))).filter(
+    return [...executions];
+};
+
+// Resolves a stable "line/brigade" favourite back to the bus's current course.
+export const resolveWstBlockExecution = async (line: string, brigade: string, signal?: AbortSignal): Promise<string | null> => {
+    const feed = await loadFeed();
+    const lineTrips = feed.trips.filter((trip) => routeOf(feed, trip.route_id)?.[ERouteTuple.routeName] === line);
+    const candidates = (await wstExecutionCandidates(feed, signal, lineTrips.length ? lineTrips : feed.trips)).filter((id) => id.startsWith(`${line}/${brigade}:`));
+    for (const executionId of candidates.slice(0, 6)) {
+        const current = await fetchTripExecution(executionId, signal).catch(() => null);
+        if (current && recentlyActive(current.payload, current.apiRefMs)) return executionId;
+        const previousId = shiftExecutionId(executionId, -1);
+        const previous = previousId ? await fetchTripExecution(previousId, signal).catch(() => null) : null;
+        if (previous && recentlyActive(previous.payload, previous.apiRefMs)) return previousId!;
+    }
+    return candidates[0] ?? null;
+};
+
+// All Wieliczka buses: discover trip executions from the stop boards (the KP API
+// offers no public vehicle list), then read their GPS. Running trips win over the
+// future trips of the same physical bus, so one bus is plotted only once.
+export const loadWstVehicles = async (signal?: AbortSignal): Promise<VehiclePosition[]> => {
+    const feed = await loadFeed();
+    const executions = await wstExecutionCandidates(feed, signal);
+    const loaded = (await Promise.all(executions.slice(0, 40).map((executionId) => loadWstVehicle(executionId, feed, signal).catch(() => null)))).filter(
         (entry): entry is { position: VehiclePosition; active: boolean } => entry !== null,
     );
     const active = loaded.filter((entry) => entry.active).map((entry) => entry.position);
@@ -322,7 +382,7 @@ export const loadWstStopDepartures = async (stopId: string, options: { limit?: n
         detailed[EStopTuple.stopName] = payload.station_name;
     }
     const departures = payload.rows.slice(0, limit).map((row) => mapKpRow(row, stopId, payload.timestamp, fetchedAtMs, feed, payload.directions));
-    return { stop: detailed, departures, source: "kiedyprzyjedzie" as const, apiTimestamp: payload.timestamp };
+    return { stop: detailed, departures, source: "kiedyprzyjedzie" as const, apiTimestamp: payload.timestamp, deviations: wstDeviationList(payload) };
 };
 
 type RouteRecord = {
@@ -356,7 +416,7 @@ type WstFeed = {
 
 type WstRouteDetails = { route: RouteTuple; graph: { headsign: string; trunk: StopTuple[] }[]; shapes: string[][] };
 type WstTimetable = { stop: StopTupleDetailed; timetable: Record<string, [string, number, number, string, string, string?][]>; legend: never[] };
-type WstTripDetails = { stops: [StopTuple, number, number, string, string, number, number][]; shape: string };
+type WstTripDetails = { stops: [StopTuple, number, number, string, string, number, number][]; shape: string; route: RouteTuple; headsign: string };
 
 const parseCsv = (text: string): Record<string, string>[] => {
     const rows = text.trim().split(/\r?\n/).filter(Boolean);
@@ -574,7 +634,7 @@ export const loadWstStopTimetable = async (stopId: string, routeId: string, sign
         for (const date of dates.get(trip.service_id) ?? []) {
             const index = String(dateIndex(date));
             const last = row.stop_sequence === String(tripTimes(feed, trip.trip_id).length);
-            (timetable[index] ??= []).push([trip.trip_id, timeMs(date, row.departure_time), last ? ALIGHT.IsLastStop : 0, "", trip.trip_headsign]);
+            (timetable[index] ??= []).push([`WST_${trip.trip_id}`, timeMs(date, row.departure_time), last ? ALIGHT.IsLastStop : 0, "", trip.trip_headsign]);
         }
     }
     for (const rows of Object.values(timetable)) rows.sort((a, b) => a[1] - b[1]);
@@ -583,13 +643,17 @@ export const loadWstStopTimetable = async (stopId: string, routeId: string, sign
 
 export const loadWstTrip = async (tripId: string, signal?: AbortSignal): Promise<WstTripDetails> => {
     const feed = await loadFeed();
-    const trip = feed.trips.find((entry) => entry.trip_id === tripId);
+    const rawTripId = tripId.replace(/^WST_/, "");
+    const trip = feed.trips.find((entry) => entry.trip_id === rawTripId);
     if (!trip) throw new Error("TRIP_NOT_FOUND");
     const date = [...serviceDates(feed).get(trip.service_id) ?? []][0];
     const stops = tripTimes(feed, trip.trip_id);
     const start = date ?? "20260101";
+    const route = routeOf(feed, trip.route_id);
     return {
         shape: encodePolyline6(tripShape(feed, trip.trip_id)),
+        route: route ?? [`WST_${trip.route_id}`, "krakow", trip.route_id, trip.trip_headsign, "WST", RouteType.Bus, "#9ACD32"],
+        headsign: trip.trip_headsign,
         stops: stops.map((row, index) => {
             const stop = stopOf(feed, row.stop_id)!;
             const last = index === stops.length - 1 ? ALIGHT.IsLastStop : 0;

@@ -362,7 +362,7 @@ export default function RouteTimetablePage() {
     }, [headsigns]);
 
     const firstStopId = direction?.trunk[0]?.[EStopTuple.stopId];
-    const firstStopTimetable = useApi(
+    const firstStopTimetable = useApi<StopTimetableResponse>(
         firstStopId
             ? (signal) => (local ? loadWstStopTimetable(firstStopId, routeId, signal) : cityGet<StopTimetableResponse>(dataCity, `/stops/${encodeURIComponent(firstStopId)}/timetable/${encodeURIComponent(routeId)}`, undefined, signal))
             : null,

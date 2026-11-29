@@ -1,9 +1,9 @@
-import { cityRouteIdsWithVirtual } from "@/api/virtualCities";
+import { cityRouteIdsWithVirtual, virtualCitiesOf } from "@/api/virtualCities";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { cityGet } from "@/api/client";
-import type { Point, RouteTuple, StopTuple, VehiclePosition } from "@/api/types";
-import { loadWstStops, loadWstVehicles, mergeWstStops } from "@/api/wst";
+import { ERouteTuple, RouteType, type Point, type RouteTuple, type StopTuple, type VehiclePosition } from "@/api/types";
+import { isWstRoute, loadWstStops, loadWstVehicles, mergeWstStops } from "@/api/wst";
 import { openSse } from "./sse";
 import { DETAILED_ZOOM } from "./VehicleLayer";
 
@@ -65,7 +65,9 @@ export const useMapFeatures = (city: string, viewport: Viewport | null, filterRo
         const wstStopsPromise = city === "krakow" ? loadWstStops(controller.signal).catch(() => []) : Promise.resolve([] as StopTuple[]);
         Promise.all([routeIdsPromise, wstStopsPromise]).then(([routeIds, wstStops]) => {
             if (cancelled) return;
-            const query = routeIds.length ? { filterRoutes: routeIds.join(","), graph: 1 } : {};
+            // WST route ids are served from the bundled GTFS, not the backend stream.
+            const backendRoutes = routeIds.filter((routeId) => !isWstRoute(routeId));
+            const query = backendRoutes.length ? { filterRoutes: backendRoutes.join(","), graph: 1 } : routesKey ? { graph: 1 } : {};
             handle = openSse<Initial, Message>(`/${city}/mapFeatures/${zoom}/${viewport.bounds.join(",")}/stream`, query, {
                 onInitial: (initial) => {
                     stopsRef.current = mergeWstStops(initial.stops ?? [], wstStops);
@@ -84,6 +86,36 @@ export const useMapFeatures = (city: string, viewport: Viewport | null, filterRo
     }, [city, viewport?.zoom, viewport?.bounds.join(","), routesKey, enabled]);
 
     return state;
+};
+
+// PKP's live trains are not yet exposed through each city's virtual-city feed.
+export const usePkpVehicles = (city: string, viewport: Viewport | null, enabled = true): { positions: VehiclePosition[]; dots: [string, Point][] } => {
+    const [vehicles, setVehicles] = useState<{ positions: VehiclePosition[]; dots: [string, Point][] }>({ positions: [], dots: [] });
+
+    useEffect(() => {
+        setVehicles({ positions: [], dots: [] });
+        if (city === "pkp" || !viewport || !enabled) return;
+
+        const zoom = viewport.zoom >= DETAILED_ZOOM ? Math.max(viewport.zoom, 14.6) : viewport.zoom;
+        let cancelled = false;
+        let handle: { close: () => void } | undefined;
+        virtualCitiesOf(city).then((virtual) => {
+            if (cancelled || virtual.some(([virtualCity]) => virtualCity === "pkp")) return;
+            handle = openSse<Initial, Message>(`/pkp/mapFeatures/${zoom}/${viewport.bounds.join(",")}/stream`, undefined, {
+                onMessage: (message) =>
+                    setVehicles({
+                        positions: (message.positions ?? []).filter((vehicle) => vehicle[2][ERouteTuple.routeType] === RouteType.Rail),
+                        dots: message.dots ?? [],
+                    }),
+            });
+        });
+        return () => {
+            cancelled = true;
+            handle?.close();
+        };
+    }, [city, viewport?.zoom, viewport?.bounds.join(","), enabled]);
+
+    return vehicles;
 };
 
 export type VehicleExtras = Record<string, [delay: number | null, headsign: string, model: string]>;

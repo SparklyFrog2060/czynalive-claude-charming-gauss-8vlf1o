@@ -59,6 +59,7 @@ const SheetDepartures = ({ city, stopId, linkedWstStopIds, onActive }: { city: s
     const error = hasDepartures ? undefined : primary.error ?? wst.error;
     const live = primary.live || wst.live;
     const updatedAt = Math.max(primary.updatedAt ?? 0, wst.updatedAt ?? 0) || undefined;
+    const deviations = [...new Set([...(primary.deviations ?? []), ...(wst.deviations ?? [])])];
 
     useEffect(() => {
         setLimit(10);
@@ -103,9 +104,14 @@ const SheetDepartures = ({ city, stopId, linkedWstStopIds, onActive }: { city: s
         <Box ref={listRef} sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
             {wstLive && refreshedLabel && (
                 <Typography variant="caption" color="text.secondary" sx={{ px: 0.5, pb: 0.5 }}>
-                    Na żywo · wieliczka.kiedyprzyjedzie.pl · odświeżono {refreshedLabel}
+                    {t("stopDetails.liveBoardRefresh", { time: refreshedLabel })}
                 </Typography>
             )}
+            {deviations.map((message) => (
+                <Typography key={message} variant="caption" color="error" sx={{ px: 0.5, pb: 0.5 }}>
+                    {t("stopDetails.deviations")}: {message}
+                </Typography>
+            ))}
             {departures.map((departure, index) => (
                 <div key={`${departure[EStopDepartureTuple.trip][ETripTuple.tripId]}-${departure[EStopDepartureTuple.departure][EDeparture.scheduledDeparture]}`} data-departure="true">
                     <DepartureRow
@@ -147,7 +153,7 @@ const SheetSchedule = ({ city, stop, wstStopId }: { city: string; stop: StopTupl
     const stopId = stop[EStopTuple.stopId];
     const stopName = stop[EStopTuple.stopName];
     const routes = useMemo(() => sortRoutes(uniqueRoutes(stop[EStopTuple.routes] ?? [])), [stop]);
-    const timetable = useApi(
+    const timetable = useApi<StopTimetableResponse>(
         route
             ? (signal) =>
                   isWstRoute(route[ERouteTuple.routeId])

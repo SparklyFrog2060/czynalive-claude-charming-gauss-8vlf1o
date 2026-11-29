@@ -20,7 +20,7 @@ import { TripProgress } from "@/components/trip/TripProgress";
 import { VehicleRouteStops } from "@/components/trip/TripStops";
 import type { TripLiveState } from "@/components/trip/useTripLive";
 import { parseVehicleId, routeColor } from "@/lib/transit";
-import { wstExecutionIdFromVehicleId } from "@/api/wst";
+import { wstBlockFromVehicleId, wstBlockVehicleId, wstExecutionIdFromVehicleId } from "@/api/wst";
 import { useFavourites } from "@/store/favourites";
 import { BrigadeTab } from "./BrigadeTab";
 import { VehicleInfoTab } from "./VehicleInfoTab";
@@ -75,11 +75,13 @@ export const VehicleSheet = ({ city, vehicleId, live, hasBack, onClose, onBack, 
     const position = live.position;
     const route = position?.[EVehiclePosition.route] ?? live.trip?.[ETripTuple.route];
     const parsedVehicle = parseVehicleId(vehicleId);
+    const wstBlock = wstBlockFromVehicleId(vehicleId);
     const isWstExecution = !!wstExecutionIdFromVehicleId(vehicleId);
-    const number = isWstExecution ? "" : parsedVehicle.number;
+    const isWst = isWstExecution || !!wstBlock;
+    const number = isWst ? "" : parsedVehicle.number;
     const idType = parsedVehicle.type;
     const type = route?.[ERouteTuple.routeType] ?? idType;
-    const brigade = position?.[EVehiclePosition.brigade] || live.trip?.[ETripTuple.brigade] || "";
+    const brigade = position?.[EVehiclePosition.brigade] || live.trip?.[ETripTuple.brigade] || wstBlock?.brigade || "";
     const timestamp = position && position.length > 6 ? (position as VehiclePositionDetailed)[EVehiclePosition.timestamp] : undefined;
     const elapsed = useElapsed(timestamp);
     const stops = live.itinerary?.[0] ?? [];
@@ -90,7 +92,10 @@ export const VehicleSheet = ({ city, vehicleId, live, hasBack, onClose, onBack, 
     const firstPoint = live.stops?.[0]?.[1];
     const firstStopMinRemaining = firstPoint ? Math.floor((firstPoint[0] + firstPoint[1] - Date.now()) / 60000) : undefined;
     const routeId = route?.[ERouteTuple.routeId];
-    const favouriteVehicle = has("vehicles", vehicleId);
+    // Wieliczka favourites store the stable line/brigade, not the per-course execution id.
+    const vehicleFavouriteId = isWstExecution && route ? wstBlockVehicleId(route[ERouteTuple.routeName], brigade || "?") : vehicleId;
+    const vehicleFavouriteName = isWst ? `${route?.[ERouteTuple.routeName] ?? wstBlock?.line ?? ""}${brigade ? `/${brigade}` : ""}` : number;
+    const favouriteVehicle = has("vehicles", vehicleFavouriteId);
     const favouriteRoute = routeId ? has("routes", routeId) : false;
     const typeColor = `var(--${vehicleTypeName(type)})`;
 
@@ -180,12 +185,12 @@ export const VehicleSheet = ({ city, vehicleId, live, hasBack, onClose, onBack, 
                 )}
                 <MenuItem
                     onClick={() => {
-                        toggle("vehicles", { id: vehicleId, name: number, type });
+                        toggle("vehicles", { id: vehicleFavouriteId, name: vehicleFavouriteName, type });
                         setFavouriteMenu(null);
                     }}
                 >
                     {favouriteVehicle ? "✓ " : ""}
-                    {t("favourites.vehicleNo")} {number}
+                    {t("favourites.vehicleNo")} {vehicleFavouriteName}
                 </MenuItem>
             </Menu>
             <Box sx={{ mx: 2 }}>
@@ -218,14 +223,15 @@ export const VehicleSheet = ({ city, vehicleId, live, hasBack, onClose, onBack, 
                         <PopupInfo
                             element={
                                 <Typography variant="body2" sx={{ cursor: "pointer" }}>
-                                    {t("global.numberShort").toLowerCase()} {number || "-"}
-                                    {brigade ? `/${brigade}` : ""}
+                                    {isWst
+                                        ? `${route?.[ERouteTuple.routeName] ?? ""}${brigade ? `/${brigade}` : ""}`
+                                        : `${t("global.numberShort").toLowerCase()} ${number || "-"}${brigade ? `/${brigade}` : ""}`}
                                 </Typography>
                             }
                             popupContent={
                                 <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-                                    <CopyRow label={t("global.vehicleNo")} value={number || "-"} onCopy={copy} />
-                                    {brigade && <CopyRow label={t("global.brigade")} value={brigade} onCopy={copy} />}
+                                    {!isWst && <CopyRow label={t("global.vehicleNo")} value={number || "-"} onCopy={copy} />}
+                                    {brigade && <CopyRow label={t("global.brigade")} value={`${route?.[ERouteTuple.routeName] ?? ""}/${brigade}`} onCopy={copy} />}
                                 </Box>
                             }
                         />
@@ -247,7 +253,7 @@ export const VehicleSheet = ({ city, vehicleId, live, hasBack, onClose, onBack, 
             >
                 <Tab value="route" label={t("timetables.route")} />
                 {number && <Tab value="vehicle" label={t("global.vehicle")} />}
-                {!isWstExecution && BRIGADE_TYPES.includes(type) && <Tab value="brigade" label={t("brigadeSchedule.brigadeSchedule")} />}
+                {!isWst && BRIGADE_TYPES.includes(type) && <Tab value="brigade" label={t("brigadeSchedule.brigadeSchedule")} />}
             </Tabs>
         </>
     );

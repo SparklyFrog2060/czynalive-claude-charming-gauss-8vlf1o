@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { AlertTuple, ItineraryTuple, TripStopTime, TripTuple, VehiclePosition, VehiclePositionDetailed } from "@/api/types";
+import { StopDepartureStatus, type AlertTuple, type ItineraryStop, type ItineraryTuple, type TripStopTime, type TripTuple, type VehiclePosition, type VehiclePositionDetailed } from "@/api/types";
 import { openSse } from "@/components/map/sse";
-import { loadWstTripExecution, wstExecutionIdFromVehicleId } from "@/api/wst";
+import { loadWstTrip, loadWstTripExecution, resolveWstBlockExecution, wstBlockFromVehicleId, wstExecutionIdFromVehicleId } from "@/api/wst";
 
 export type TripLiveState = {
     city: string;
@@ -28,15 +28,45 @@ export const useTripLive = (kind: "vehicle" | "trip", city: string, id: string |
     useEffect(() => {
         setState({ city, alerts: [], connectionError: false });
         if (!id) return;
+
+        // Local Wieliczka scheduled trip (`?kurs=WST_<gtfs trip id>`): no live feed.
+        if (kind === "trip" && id.startsWith("WST_")) {
+            let cancelled = false;
+            loadWstTrip(id.slice(4))
+                .then((details) => {
+                    if (cancelled) return;
+                    const itinerary: ItineraryTuple = [
+                        details.stops.map(([stop, alight, distance, platform, headsign]): ItineraryStop => [stop, alight, distance, platform, headsign]),
+                        details.shape,
+                    ];
+                    const stops: TripStopTime[] = details.stops.map(([, , , , , arrival, departure]) => [
+                        [arrival, 0, StopDepartureStatus.Scheduled],
+                        [departure, 0, StopDepartureStatus.Scheduled],
+                    ]);
+                    const trip: TripTuple = [id, "krakow", details.route, details.headsign, "", "", []];
+                    setState({ city: "krakow", trip, itinerary, position: null, stops, sequence: 0, alerts: [], connectionError: false });
+                })
+                .catch(() => {
+                    if (!cancelled) setState((prev) => ({ ...prev, city: "krakow", fatal: "TRIP_NOT_FOUND" }));
+                });
+            return () => {
+                cancelled = true;
+            };
+        }
+
         const wstExecutionId = kind === "vehicle" ? wstExecutionIdFromVehicleId(id) : null;
-        if (wstExecutionId) {
+        const wstBlock = kind === "vehicle" ? wstBlockFromVehicleId(id) : null;
+        if (wstExecutionId || wstBlock) {
             let cancelled = false;
             let timer: ReturnType<typeof setTimeout> | undefined;
             let controller: AbortController | undefined;
             const poll = async () => {
                 controller = new AbortController();
                 try {
-                    const data = await loadWstTripExecution(wstExecutionId, controller.signal);
+                    // A favourite stores the stable line/brigade; resolve it to the current course.
+                    const executionId = wstExecutionId ?? (await resolveWstBlockExecution(wstBlock!.line, wstBlock!.brigade, controller.signal));
+                    if (!executionId) throw new Error("WST_BLOCK_NOT_FOUND");
+                    const data = await loadWstTripExecution(executionId, controller.signal);
                     if (cancelled) return;
                     setState({
                         city: "krakow",

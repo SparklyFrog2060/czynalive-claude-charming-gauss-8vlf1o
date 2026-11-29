@@ -30,8 +30,15 @@ import { PopupInfo, ShowMoreButton } from "@/components/departures/parts";
 import { dateIndexToDate, todayDateIndex } from "@/lib/transit";
 import { typeReadableKey, useUrlTab } from "./common";
 
-export type TimetableRow = [tripRef: string, departure: number, alight: number, notes: string, headsign?: string, brigade?: string];
-export type StopTimetableResponse = { stop: StopTupleDetailed; timetable: Record<string, TimetableRow[]>; legend: RouteLegendEntry[] };
+export type TimetableRow = [tripRef: string, departure: number, alight: number, notes: string | string[], headsign?: string | number, brigade?: string | number];
+export type TimetableNote = { letter: string; ending?: string; destination?: string };
+export type StopTimetableResponse = {
+    stop: StopTupleDetailed;
+    timetable: Record<string, TimetableRow[]>;
+    legend?: RouteLegendEntry[];
+    notes?: TimetableNote[];
+    directions?: string[];
+};
 
 export type Weekday = "workday" | "friday" | "saturday" | "holiday";
 
@@ -131,14 +138,24 @@ export const headsignShortcuts = (headsigns: string[]) => {
 };
 
 // Headsign of a row: the one the backend knows, else the direction's, shortened by an "ends at" note.
-export const rowHeadsign = (row: TimetableRow, legend: RouteLegendEntry[], fallback: string) => {
-    if (row[4]) return row[4];
-    for (const letter of row[3]) {
-        const entry = legend.find((item) => item.letter === letter);
+export const rowHeadsign = (
+    row: TimetableRow,
+    legend: RouteLegendEntry[] | undefined,
+    fallback: string,
+    notes?: TimetableNote[],
+    directions?: string[],
+) => {
+    if (typeof row[4] === "string" && row[4]) return row[4];
+    const letters = Array.isArray(row[3]) ? row[3] : row[3] ?? "";
+    for (const letter of letters) {
+        const entry = legend?.find((item) => item.letter === letter);
         if (entry?.kind === "endsAt") return entry.stops[0][2];
         if (entry?.kind === "extendedTo") return entry.stops[0][2];
         if (entry?.kind === "leavesTo") return (entry.stops[1] ?? entry.stops[0])[2];
+        const note = notes?.find((item) => item.letter === letter);
+        if (note?.destination && ["to", "onlyTo", "extendedTo"].includes(note.ending ?? "")) return note.destination;
     }
+    if (typeof row[4] === "number" && directions?.[row[4]]) return directions[row[4]];
     return fallback;
 };
 
@@ -306,7 +323,15 @@ export const StopTimetable = ({ city, data, routeName, routeType, stopName, city
                 if (!showExitOnly && exitOnly) continue;
                 const secs = Math.round((row[1] - midnight) / 1000);
                 const hour = Math.floor(secs / 3600) % 24;
-                const entry: Entry = { hour, minute: Math.floor((secs % 3600) / 60), secs, tripRef: row[0], headsign: rowHeadsign(row, data.legend, headsign), exitOnly, brigade: row[5] ?? "" };
+                const entry: Entry = {
+                    hour,
+                    minute: Math.floor((secs % 3600) / 60),
+                    secs,
+                    tripRef: row[0],
+                    headsign: rowHeadsign(row, data.legend, headsign, data.notes, data.directions),
+                    exitOnly,
+                    brigade: String(row[5] ?? ""),
+                };
                 if (!found && key === todayClass) {
                     if (secs >= nowSecs) {
                         found = true;
@@ -461,7 +486,7 @@ export const SubwayTimetable = ({ data, routeName, routeType, stopName, cityName
                 const midnight = serviceMidnight(index, timeZone);
                 for (const row of data.timetable[String(index)] ?? []) {
                     if ((row[2] & ALIGHT.Forbidden) !== 0) continue;
-                    const name = rowHeadsign(row, data.legend, headsign);
+                    const name = rowHeadsign(row, data.legend, headsign, data.notes, data.directions);
                     const secs = Math.round((row[1] - midnight) / 1000);
                     const hour = String(Math.floor(secs / 3600) % 24);
                     const list = (table[name] ??= []);

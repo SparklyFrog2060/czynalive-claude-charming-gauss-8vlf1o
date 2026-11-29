@@ -21,7 +21,7 @@ import {
 } from "@/api/types";
 import { installImageGenerator } from "@/components/map/canvasImages";
 import { FilterDialog, type MapFilter } from "@/components/map/FilterDialog";
-import { useMapFeatures, useVehicleExtras, useViewport, useWatchedVehicles, useWstVehicles } from "@/components/map/hooks";
+import { useMapFeatures, usePkpVehicles, useVehicleExtras, useViewport, useWatchedVehicles, useWstVehicles } from "@/components/map/hooks";
 import { LayersDialog } from "@/components/map/LayersDialog";
 import { MapControls } from "@/components/map/MapControls";
 import { attributionFor, mapStyleFor, normalizeTileLayer } from "@/components/map/mapStyle";
@@ -375,6 +375,7 @@ export default function MapPage() {
     const [stopDeparture, setStopDeparture] = useState<StopDepartureTuple | null>(null);
     const selectionActive = !!vehicleId || !!tripId || !!stopId;
     const features = useMapFeatures(city, viewport, filter.routes, !selectionActive && filter.vehicles.length === 0);
+    const pkpVehicles = usePkpVehicles(city, viewport, !selectionActive && filter.vehicles.length === 0);
     const watched = useWatchedVehicles(city, selectionActive ? [] : filter.vehicles);
     const extras = useVehicleExtras(city, settings.colorByDelay);
     const vehicleLive = useTripLive("vehicle", entityCity, vehicleId);
@@ -404,7 +405,13 @@ export default function MapPage() {
         if (tripId) return [];
         if (stopId) return stopVehicle ? [stopVehicle as VehiclePosition] : [];
         const wst = filter.routes.length ? wstVehicles.filter((vehicle) => filter.routes.includes(vehicle[EVehiclePosition.route][ERouteTuple.routeId])) : wstVehicles;
-        const source = filter.vehicles.length ? watched : [...features.positions, ...wst];
+        const base = filter.vehicles.length
+            ? watched
+            : Array.from(
+                  new Map([...pkpVehicles.positions, ...features.positions, ...wst].map((vehicle) => [vehicle[EVehiclePosition.id], vehicle])).values(),
+              );
+        // The backend already filters Kraków lines, but a WST-only filter arrives here unfiltered.
+        const source = filter.routes.length ? base.filter((vehicle) => filter.routes.includes(vehicle[EVehiclePosition.route][ERouteTuple.routeId])) : base;
         if (!filter.vehicleTypes.length) return source;
         return source.filter((vehicle) => filter.vehicleTypes.includes(vehicle[EVehiclePosition.route][ERouteTuple.routeType]));
     }, [
@@ -415,6 +422,7 @@ export default function MapPage() {
         vehicleLive.position,
         tripLive.position,
         features.positions,
+        pkpVehicles.positions,
         watched,
         wstVehicles,
         filter.vehicleTypes.join(","),
@@ -422,7 +430,10 @@ export default function MapPage() {
         filter.vehicles.length,
     ]);
 
-    const dots = selectionActive || filter.vehicles.length || filter.vehicleTypes.length ? [] : features.dots;
+    const dots = useMemo(() => {
+        if (selectionActive || filter.vehicles.length || filter.vehicleTypes.length) return [];
+        return filter.routes.length ? features.dots : [...features.dots, ...pkpVehicles.dots];
+    }, [selectionActive, filter.vehicles.length, filter.vehicleTypes.length, filter.routes.length, features.dots, pkpVehicles.dots]);
     const markerOptions = {
         showBrigade: settings.markerShowBrigade,
         showVehicleNo: settings.markerShowVehicleNo,

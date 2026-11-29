@@ -1,4 +1,8 @@
 import MapIcon from "@mui/icons-material/Map";
+import AccessibleIcon from "@mui/icons-material/Accessible";
+import AcUnitIcon from "@mui/icons-material/AcUnit";
+import CreditCardIcon from "@mui/icons-material/CreditCard";
+import PaymentsIcon from "@mui/icons-material/Payments";
 import PanToolIcon from "@mui/icons-material/PanTool";
 import { Box, Button, Card, CardActionArea, Chip, Divider, Typography } from "@mui/material";
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -6,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { ALIGHT, EDeparture, ERouteTuple, EStopDepartureTuple, ETripTuple, EVehiclePosition, StopDepartureStatus, type StopDepartureTuple } from "@/api/types";
 import { parseVehicleId } from "@/lib/transit";
-import { wstExecutionVehicleId, wstTripExecutionId } from "@/api/wst";
+import { wstDepartureInfo, wstExecutionVehicleId, wstTripExecutionId } from "@/api/wst";
 import { useThemeMode } from "@/components/timetable/common";
 import { hhmm, isLiveStatus } from "./departureUtils";
 import type { DepartureVehicles } from "./useDepartureVehicles";
@@ -19,21 +23,26 @@ export const VehicleExtrasContext = createContext<DepartureVehicles | null>(null
 
 export const departureLink = (city: string, departure: StopDepartureTuple) => {
     const vehicle = departure[EStopDepartureTuple.vehicle];
-    const executionId = wstTripExecutionId(departure[EStopDepartureTuple.trip]);
+    const trip = departure[EStopDepartureTuple.trip];
+    const executionId = wstTripExecutionId(trip);
     if (executionId) return `/${city}?pojazd=${encodeURIComponent(wstExecutionVehicleId(executionId))}`;
+    // Wieliczka rows without a live execution open the local GTFS trip view.
+    if (wstDepartureInfo(trip)) return `/${city}?kurs=WST_${encodeURIComponent(trip[ETripTuple.tripId])}`;
     if (vehicle && isLiveStatus(departure[EStopDepartureTuple.departure][EDeparture.status])) return `/${city}?pojazd=${encodeURIComponent(vehicle[EVehiclePosition.id])}`;
-    return `/${city}?kurs=${encodeURIComponent(departure[EStopDepartureTuple.trip][ETripTuple.tripId])}`;
+    return `/${city}?kurs=${encodeURIComponent(trip[ETripTuple.tripId])}`;
 };
 
 // "Kurs na mapie" outlined button in the vehicle-type colour.
-export const TripOnMapButton = ({ city, tripId, routeType, executionId }: { city: string; tripId: string; routeType: number; executionId?: string }) => {
+export const TripOnMapButton = ({ city, tripId, routeType, executionId, wst }: { city: string; tripId: string; routeType: number; executionId?: string; wst?: boolean }) => {
     const { t } = useTranslation();
     const dark = useThemeMode() === "dark";
     const name = vehicleTypeName(routeType);
+    const target = executionId ? wstExecutionVehicleId(executionId) : wst ? `WST_${tripId}` : tripId;
+    const param = executionId ? "pojazd" : "kurs";
     return (
         <Button
             component={Link}
-            to={executionId ? `/${city}?pojazd=${encodeURIComponent(wstExecutionVehicleId(executionId))}` : `/${city}?kurs=${encodeURIComponent(tripId)}`}
+            to={`/${city}?${param}=${encodeURIComponent(target)}`}
             size="small"
             variant="outlined"
             startIcon={<MapIcon sx={{ fontSize: "0.9375rem" }} />}
@@ -53,6 +62,14 @@ export const TripCancelledChip = () => {
             <Chip size="small" component="span" label={<span className="text-white">{t("stopDetails.tripCancelled")}</span>} clickable={false} className="bg-error" style={{ maxHeight: 17 }} />
         </Box>
     );
+};
+
+// KP vehicle attributes -> icon + label, shown on Wieliczka departure rows.
+const WST_ATTRIBUTES: Record<string, { icon: ReactNode; label: string }> = {
+    low_floor: { icon: <AccessibleIcon sx={{ fontSize: "1em" }} />, label: "stopDetails.lowFloor" },
+    ac: { icon: <AcUnitIcon sx={{ fontSize: "1em" }} />, label: "stopDetails.airConditioned" },
+    card_payment: { icon: <CreditCardIcon sx={{ fontSize: "1em" }} />, label: "stopDetails.cardPayment" },
+    cash_payment: { icon: <PaymentsIcon sx={{ fontSize: "1em" }} />, label: "stopDetails.cashPayment" },
 };
 
 type Props = {
@@ -99,6 +116,7 @@ export const DepartureRow = ({ city, departure, now, compact = false, active, sh
     }, [showBrigade]);
 
     const extras = useContext(VehicleExtrasContext) ?? {};
+    const wstInfo = wstDepartureInfo(trip);
     let caption: ReactNode = null;
     if (status === StopDepartureStatus.OnPreviousTrip && live && vehicle) {
         const currentHeadsign = extras[vehicle[EVehiclePosition.id]]?.[1];
@@ -122,6 +140,15 @@ export const DepartureRow = ({ city, departure, now, compact = false, active, sh
                     {t(state[4] ? "stopDetails.onStop" : "stopDetails.nextStop")}: <i>{state[3]}</i>
                 </>
             );
+    } else if (live && wstInfo && (wstInfo.atStop || wstInfo.nextStop)) {
+        // Wieliczka rows carry no vehicle tuple; the KP board gives the standing
+        // flag and GTFS supplies the next stop name.
+        caption = (
+            <>
+                {t(wstInfo.atStop ? "stopDetails.onStop" : "stopDetails.nextStop")}
+                {!wstInfo.atStop && wstInfo.nextStop ? <>: <i>{wstInfo.nextStop}</i></> : null}
+            </>
+        );
     }
 
     const handleClick = () => {
@@ -180,7 +207,14 @@ export const DepartureRow = ({ city, departure, now, compact = false, active, sh
                                         }
                                     />
                                 )}
-                                {(!live || executionId) && <TripOnMapButton city={city} tripId={trip[ETripTuple.tripId]} routeType={type} executionId={executionId} />}
+                                {live &&
+                                    wstInfo?.attributes.map((attribute) => {
+                                        const icon = WST_ATTRIBUTES[attribute];
+                                        return icon ? (
+                                            <PopupInfo key={attribute} element={<span style={{ display: "inline-flex" }}>{icon.icon}</span>} popupContent={<Typography variant="caption">{t(icon.label)}</Typography>} />
+                                        ) : null;
+                                    })}
+                                {(!live || executionId) && <TripOnMapButton city={city} tripId={trip[ETripTuple.tripId]} routeType={type} executionId={executionId} wst={!!wstInfo} />}
                             </Box>
                         </>
                     )}

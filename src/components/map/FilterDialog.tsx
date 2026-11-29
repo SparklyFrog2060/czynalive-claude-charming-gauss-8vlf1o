@@ -1,4 +1,5 @@
 import { virtualCitiesOf } from "@/api/virtualCities";
+import { loadWstRoutes } from "@/api/wst";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus";
 import RemoveCircleOutlineIcon from "@mui/icons-material/RemoveCircleOutline";
@@ -66,7 +67,7 @@ const STOP_PATH = "M17 10H7v2h10zm2-7h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L
 const SELECTED_PREVIEW = 2;
 const MIN_SEARCH = 3;
 
-type Overview = { routes: RouteTuple[]; lineCounts: Record<string, number>; typeCounts: Record<number, number>; stopsCount: number };
+type Overview = { routes: RouteTuple[]; displayRoutes: RouteTuple[]; lineCounts: Record<string, number>; typeCounts: Record<number, number>; stopsCount: number };
 const overviewCache = new Map<string, Overview>();
 
 // Every route of the city with its live vehicle count and the city's stop count (one whole-city snapshot per dialog).
@@ -79,13 +80,17 @@ const useCityOverview = (city: string, open: boolean) => {
         let handle: { close: () => void } | null = null;
         virtualCitiesOf(city)
             .then((virtual) => Promise.all([cityGet<RouteTuple[]>(city, "/routes"), ...virtual.map(([virtualCity]) => cityGet<RouteTuple[]>(virtualCity, "/routes").catch(() => []))]))
-            .then(([ownRoutes, ...virtualLists]) => {
+            .then(async ([ownRoutes, ...virtualLists]) => {
                 const ownKeys = new Set(ownRoutes.map(lineKey));
                 const virtualRoutes = virtualLists.flat().filter((route) => !ownKeys.has(lineKey(route)));
                 const routes = ownRoutes;
+                // Wieliczka (WST) lines are not part of the backend route list.
+                const wstRoutes = city === "krakow" ? await loadWstRoutes().catch(() => []) : [];
+                const knownKeys = new Set([...routes, ...virtualRoutes, ...wstRoutes].map(lineKey));
+                const wstExtra = wstRoutes.filter((route) => knownKeys.has(lineKey(route)) && !ownKeys.has(lineKey(route)));
                 if (closed) return;
-                const base: Overview = overviewCache.get(city) ?? { routes, lineCounts: {}, typeCounts: {}, stopsCount: 0 };
-                setOverview({ ...base, routes });
+                const base: Overview = overviewCache.get(city) ?? { routes, displayRoutes: [...routes, ...wstExtra], lineCounts: {}, typeCounts: {}, stopsCount: 0 };
+                setOverview({ ...base, routes, displayRoutes: [...routes, ...wstExtra] });
                 const [lon, lat] = cityInfo.location;
                 const bounds = [lon - 0.9, lat - 0.6, lon + 0.9, lat + 0.6].map((value) => value.toFixed(4)).join(",");
                 let stopsCount = base.stopsCount;
@@ -106,7 +111,9 @@ const useCityOverview = (city: string, open: boolean) => {
                                 typeCounts[route[ERouteTuple.routeType]] = (typeCounts[route[ERouteTuple.routeType]] ?? 0) + 1;
                             }
                             // Virtual-city lines (trains, coaches) are listed only while they run in the city's area.
-                            const next = { routes: [...routes, ...virtualRoutes.filter((route) => lineCounts[lineKey(route)])], lineCounts, typeCounts, stopsCount };
+                            const withVirtual = [...routes, ...virtualRoutes.filter((route) => lineCounts[lineKey(route)])];
+                            const withVirtualKeys = new Set(withVirtual.map(lineKey));
+                            const next = { routes, displayRoutes: [...withVirtual, ...wstExtra.filter((route) => !withVirtualKeys.has(lineKey(route)))], lineCounts, typeCounts, stopsCount };
                             overviewCache.set(city, next);
                             setOverview(next);
                             handle?.close();
@@ -407,13 +414,13 @@ export const FilterDialog = ({ open, city, value, showStops, onClose, onApply, o
 
     const routes = useMemo(
         () =>
-            [...(overview?.routes ?? [])].sort(
+            [...(overview?.displayRoutes ?? [])].sort(
                 (a, b) =>
                     typeRank(a[ERouteTuple.routeType]) - typeRank(b[ERouteTuple.routeType]) ||
                     collator.compare(a[ERouteTuple.routeName], b[ERouteTuple.routeName]) ||
                     Number(b[ERouteTuple.routeAgency] === "default") - Number(a[ERouteTuple.routeAgency] === "default"),
             ),
-        [overview?.routes],
+        [overview?.displayRoutes],
     );
     const types = useMemo(() => [...new Set(routes.map((route) => route[ERouteTuple.routeType]))].sort((a, b) => typeRank(a) - typeRank(b)), [routes]);
     const byId = useMemo(() => new Map(routes.map((route) => [route[ERouteTuple.routeId], route])), [routes]);

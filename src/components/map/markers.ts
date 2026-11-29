@@ -42,8 +42,9 @@ export const vehicleMarkerHtml = (position: VehiclePosition, options: MarkerOpti
     const bearing = position[EVehiclePosition.bearing];
     const brigade = position[EVehiclePosition.brigade];
     const id = position[EVehiclePosition.id];
+    const isWst = !!wstExecutionIdFromVehicleId(id);
     const { number: parsedNumber } = parseVehicleId(id);
-    const number = wstExecutionIdFromVehicleId(id) ? "" : parsedNumber;
+    const number = isWst ? "" : parsedNumber;
     const delayClass =
         options.colorByDelay && options.delayMs !== undefined ? delayMinutesClass(options.delayMs === null ? null : delayToMinutes(options.delayMs)) : "";
     const arrow =
@@ -51,7 +52,7 @@ export const vehicleMarkerHtml = (position: VehiclePosition, options: MarkerOpti
             ? svgIcon(ICON_PATHS.arrow, `transform: rotate(calc(${bearing}deg - var(--map-bearing, 0deg)))`)
             : "";
     const brigadePart = options.showBrigade && brigade ? `<div class="brigade">/${escapeHtml(brigade)}</div>` : "";
-    const vehicleNoPart = options.showVehicleNo && type !== RouteType.Subway ? `<div class="vehicle-no">/${escapeHtml(number || "-")}</div>` : "";
+    const vehicleNoPart = !isWst && options.showVehicleNo && type !== RouteType.Subway ? `<div class="vehicle-no">/${escapeHtml(number || "-")}</div>` : "";
     return `<div class="vehicle-marker ${markerColorClasses(type, options.dark)} ${delayClass}"><div class="marker-data-row main">${arrow}${svgIcon(typeIconPath(type))}<div class="route-id-number">${escapeHtml(route[ERouteTuple.routeName])}</div>${brigadePart}${vehicleNoPart}</div></div>`;
 };
 
@@ -62,11 +63,13 @@ export const lcdMarkerHtml = (position: VehiclePosition, headsign: string, delay
     const name = typeClass(type);
     const bearing = position[EVehiclePosition.bearing];
     const id = position[EVehiclePosition.id];
+    const isWst = !!wstExecutionIdFromVehicleId(id);
     const { number: parsedNumber } = parseVehicleId(id);
-    const number = wstExecutionIdFromVehicleId(id) ? "" : parsedNumber;
+    const number = isWst ? "" : parsedNumber;
     const minutes = delayMs === null || delayMs === undefined ? undefined : delayToMinutes(delayMs);
     const delayClass = minutes === undefined ? "on-time" : minutes <= -1 ? "before-time" : minutes === 0 ? "on-time" : "delayed-moderate";
     const arrow = bearing !== null && bearing !== undefined ? svgIcon(ICON_PATHS.arrow, `transform: rotate(${bearing}deg)`) : "";
     const delay = minutes !== undefined ? `<div class="delay ${delayClass}">${minutes > 0 ? "+" : ""}${minutes}min</div>` : "";
-    return `<div class="vehicle-marker bg-white text-${name} border-${name} fill-${name}" style="flex-direction:column;border-radius:10px"><div class="marker-data-row main lcd-slupsk">${arrow}${svgIcon(typeIconPath(type))}<div class="route-id-number">${escapeHtml(route[ERouteTuple.routeName])}</div>${headsign ? `<div class="trip-headsign">${escapeHtml(headsign)}</div>` : ""}</div><div class="marker-data-row additional lcd-slupsk"><div style="display:flex;align-items:baseline"><div class="brigade">${escapeHtml(position[EVehiclePosition.brigade] || "-")}</div><div class="vehicle-no">/${escapeHtml(number || "-")}</div></div>${delay}</div></div>`;
+    const vehicleNo = isWst ? "" : `<div class="vehicle-no">/${escapeHtml(number || "-")}</div>`;
+    return `<div class="vehicle-marker bg-white text-${name} border-${name} fill-${name}" style="flex-direction:column;border-radius:10px"><div class="marker-data-row main lcd-slupsk">${arrow}${svgIcon(typeIconPath(type))}<div class="route-id-number">${escapeHtml(route[ERouteTuple.routeName])}</div>${headsign ? `<div class="trip-headsign">${escapeHtml(headsign)}</div>` : ""}</div><div class="marker-data-row additional lcd-slupsk"><div style="display:flex;align-items:baseline"><div class="brigade">${escapeHtml(position[EVehiclePosition.brigade] || "-")}</div>${vehicleNo}</div>${delay}</div></div>`;
 };

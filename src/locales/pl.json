@@ -696,7 +696,13 @@
   "stopNotFound": "Nie znaleziono takiego przystanku!",
   "tripOnMap": "Kurs na mapie",
   "backToLines": "Powrót do listy linii",
-  "scheduleFromStop": "Rozkład jazdy {{- stopName}}"
+  "scheduleFromStop": "Rozkład jazdy {{- stopName}}",
+  "liveBoardRefresh": "Na żywo · wieliczka.kiedyprzyjedzie.pl · odświeżono {{time}}",
+  "lowFloor": "Niskopodłogowy",
+  "airConditioned": "Klimatyzacja",
+  "cardPayment": "Płatność kartą",
+  "cashPayment": "Płatność gotówką",
+  "deviations": "Utrudnienia"
  },
  "timetables": {
   "timetables": "Rozkłady",

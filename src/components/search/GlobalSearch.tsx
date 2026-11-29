@@ -8,6 +8,7 @@ import { forwardRef, Fragment, useEffect, useMemo, useState, type ReactElement, 
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { cityGet } from "@/api/client";
+import { loadWstRoutes, loadWstStopDirections, loadWstStops } from "@/api/wst";
 import { ERouteTuple, EStopTuple, type RouteTuple, type StopTupleDetailed } from "@/api/types";
 import { ListRow, RouteNameBadge, StopNameBadge } from "@/components/departures/parts";
 import { RouteChip } from "@/components/departures/RouteChip";
@@ -161,8 +162,10 @@ const RouteShortcut = ({ city, query, data }: { city: string; query: string; dat
     const { t } = useTranslation();
     const lower = query.toLowerCase();
     const vehicle = data.positions.find(([, route]) => route[ERouteTuple.routeName].toLowerCase() === lower);
-    if (vehicle) {
-        const route = vehicle[1];
+    const matched = vehicle?.[1] ?? data.routes.find((route) => route[ERouteTuple.routeName].toLowerCase() === lower);
+    // WST lines are not in the live Kraków stream, but a filter link still works.
+    const route = matched && (vehicle || matched[ERouteTuple.routeId].startsWith("WST_")) ? matched : undefined;
+    if (route) {
         return (
             <>
                 <Box sx={{ px: 0 }}>
@@ -212,6 +215,18 @@ const RouteShortcut = ({ city, query, data }: { city: string; query: string; dat
     );
 };
 
+// WST stop boards have no backend search entry, so they are matched from the bundled GTFS.
+const searchWst = async (query: string): Promise<RawSearch> => {
+    const needle = query.toUpperCase();
+    const [routes, stops] = await Promise.all([loadWstRoutes().catch(() => []), loadWstStops().catch(() => [])]);
+    const matchedRoutes = routes.filter((route) => route[ERouteTuple.routeName].toUpperCase().includes(needle));
+    const matchedStops = stops.filter((stop) => stop[EStopTuple.stopName].toUpperCase().includes(needle)).slice(0, 6);
+    const detailed = (await Promise.all(matchedStops.map((stop) => loadWstStopDirections(stop[EStopTuple.stopId]).then((result) => result.stop).catch(() => null)))).filter(
+        (stop): stop is StopTupleDetailed => stop !== null,
+    );
+    return { positions: [], routes: matchedRoutes, stops: detailed.map((stop) => [stop[EStopTuple.stopId], "krakow", stop[EStopTuple.stopName], [stop]] as SearchStop) };
+};
+
 const Results = ({ city, query, debounced }: { city: string; query: string; debounced: string }) => {
     const { t } = useTranslation();
     const [state, setState] = useState<{ query: string; data?: RawSearch; error?: boolean }>({ query: "" });
@@ -219,7 +234,13 @@ const Results = ({ city, query, debounced }: { city: string; query: string; debo
     useEffect(() => {
         if (!debounced) return;
         const controller = new AbortController();
-        cityGet<RawSearch>(city, "/search", { query: debounced, raw: true }, controller.signal)
+        const gather = async () => {
+            const data = await cityGet<RawSearch>(city, "/search", { query: debounced, raw: true }, controller.signal);
+            if (city !== "krakow") return data;
+            const wst = await searchWst(debounced).catch(() => ({ positions: [], routes: [], stops: [] } as RawSearch));
+            return { positions: data.positions ?? [], routes: [...(data.routes ?? []), ...wst.routes], stops: [...(data.stops ?? []), ...wst.stops] };
+        };
+        gather()
             .then((data) => setState({ query: debounced, data }))
             .catch((error) => {
                 if (!controller.signal.aborted) setState({ query: debounced, error: !!error });
@@ -251,7 +272,9 @@ const Results = ({ city, query, debounced }: { city: string; query: string; debo
     }
     const data = state.data;
     const stops = (data.stops ?? []).flatMap((group) => group[3]);
-    const total = (data.positions?.length ?? 0) + stops.length;
+    // A Wieliczka line with no live vehicle still gets a "show line" shortcut.
+    const wstLineMatch = (data.routes ?? []).some((route) => route[ERouteTuple.routeId].startsWith("WST_") && route[ERouteTuple.routeName].toLowerCase() === debounced.toLowerCase());
+    const total = (data.positions?.length ?? 0) + stops.length + (wstLineMatch ? 1 : 0);
     if (total === 0) {
         const isRoute = (data.routes ?? []).some((route) => route[ERouteTuple.routeName].toLowerCase() === debounced.toLowerCase());
         return (

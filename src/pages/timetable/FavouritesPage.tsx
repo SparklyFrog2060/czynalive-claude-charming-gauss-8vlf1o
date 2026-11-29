@@ -61,6 +61,7 @@ import { useCities, useCity } from "@/api/cities";
 import { cityGet } from "@/api/client";
 import { EDeparture, ERouteTuple, EStopDepartureTuple, EStopTuple, ETripTuple, EVehiclePosition, type RouteTuple, type StopTuple, type VehiclePosition } from "@/api/types";
 import { useApi } from "@/api/useApi";
+import { loadWstTripExecution, resolveWstBlockExecution, wstBlockFromVehicleId, wstExecutionIdFromVehicleId } from "@/api/wst";
 import { fetchCityAlerts } from "@/components/alerts/api";
 import { DepartureRow, VehicleExtrasContext } from "@/components/departures/DepartureRow";
 import { useNow } from "@/components/departures/departureUtils";
@@ -910,14 +911,26 @@ const useVehicleLookup = (city: string, vehicleId: string) => {
         if (!city || !vehicleId) return;
         let timer: ReturnType<typeof setTimeout>;
         const controller = new AbortController();
-        const load = () =>
-            cityGet<VehicleLookup>(city, `/positions/vehicle/${encodeURIComponent(vehicleId)}`, undefined, controller.signal)
-                .then(setData)
-                .catch(() => !controller.signal.aborted && setData(null))
-                .finally(() => {
-                    if (!controller.signal.aborted) timer = setTimeout(load, 30000);
-                });
-        load();
+        // Wieliczka favourites hold an execution id or a stable line/brigade id.
+        const wstExecutionId = wstExecutionIdFromVehicleId(vehicleId);
+        const wstBlock = wstBlockFromVehicleId(vehicleId);
+        const load = async () => {
+            try {
+                if (wstExecutionId || wstBlock) {
+                    const executionId = wstExecutionId ?? (await resolveWstBlockExecution(wstBlock!.line, wstBlock!.brigade, controller.signal));
+                    if (!executionId) throw new Error("WST_NOT_FOUND");
+                    const details = await loadWstTripExecution(executionId, controller.signal);
+                    setData([(details.position as VehiclePosition | null) ?? null, details.trip?.[ETripTuple.headsign] ?? "", ""]);
+                    return;
+                }
+                setData(await cityGet<VehicleLookup>(city, `/positions/vehicle/${encodeURIComponent(vehicleId)}`, undefined, controller.signal));
+            } catch {
+                if (!controller.signal.aborted) setData(null);
+            } finally {
+                if (!controller.signal.aborted) timer = setTimeout(load, 30000);
+            }
+        };
+        void load();
         return () => {
             controller.abort();
             clearTimeout(timer);

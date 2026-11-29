@@ -11,6 +11,7 @@ export type StopDeparturesState = {
     error: string | undefined;
     live: boolean;
     updatedAt: number | undefined;
+    deviations?: string[];
 };
 
 const POLL_MS = 20000;
@@ -42,7 +43,7 @@ export const useStopDepartures = (city: string, stopId: string, options: Options
                 loadWstStopDepartures(stopId, { limit }, controller.signal)
                     .then((response) => {
                         if (closed) return;
-                        setState({ stop: response.stop, departures: response.departures, error: undefined, live: true, updatedAt: Date.now() });
+                        setState({ stop: response.stop, departures: response.departures, error: undefined, live: true, updatedAt: Date.now(), deviations: response.deviations });
                     })
                     .catch((err: Error) => {
                         if (closed || controller?.signal.aborted) return;
