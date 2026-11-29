@@ -430,6 +430,8 @@
   "filterShareCustomDescription": "Udostępnij link do filtrowanej mapy",
   "filterLastVehicles": "Ostatnio filtrowane pojazdy",
   "filterNumericKeyboard": "Klawiatura numeryczna",
+  "keepStopView": "Zablokuj widok mapy przy przystanku",
+  "resumeStopAutoCenter": "Wznów centrowanie wybranego przystanku",
   "filterTextKeyboard": "Klawiatura tekstowa",
   "filterNumericKeyboardSaved": "Zapisano! Będzie wyświetlana ",
   "zoomInMapForDetails": "Przybliż mapę, aby zobaczyć szczegóły.",

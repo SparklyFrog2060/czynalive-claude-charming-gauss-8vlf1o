@@ -117,6 +117,7 @@ export default function MapPage() {
         side: false,
     });
     const [follow, setFollow] = useState(true);
+    const [keepStopView, setKeepStopView] = useState(false);
     const [geo, setGeo] = useState<{
         position: Point | null;
         watching: boolean;
@@ -583,7 +584,7 @@ export default function MapPage() {
     const locateStop = useCallback((stop: StopTupleDetailed) => setSelectedStop(stop), []);
     const stopVehicleKey = stopVehicle ? stopVehicle[EVehiclePosition.id] : "";
     useEffect(() => {
-        if (!map || !selectedStop || !stopId) return;
+        if (!map || !selectedStop || !stopId || keepStopView) return;
         const stopPoint = selectedStop[EStopTuple.location];
         if (!stopVehicle) {
             map.easeTo({ center: stopPoint, duration: 250 });
@@ -591,7 +592,7 @@ export default function MapPage() {
         }
         const bounds = new maplibregl.LngLatBounds(stopPoint, stopPoint).extend(stopVehicle[EVehiclePosition.location]);
         map.fitBounds(bounds, { padding: 70, maxZoom: 15, duration: 250 });
-    }, [map, selectedStop, stopId, stopVehicleKey]);
+    }, [map, selectedStop, stopId, stopVehicleKey, keepStopView]);
 
     // Geolocation.
     const geoWatch = useRef<number | null>(null);
@@ -792,6 +793,8 @@ export default function MapPage() {
                         favouritesActive={favouritesMode}
                         located={!!geo.position}
                         locating={geo.waiting}
+                        stopSelected={!!stopId}
+                        keepStopView={keepStopView}
                         onFilter={() => setFilterOpen(true)}
                         onLayers={() => setLayersOpen(true)}
                         onFavourites={() => {
@@ -802,6 +805,7 @@ export default function MapPage() {
                             setFavouritesMode((value) => !value);
                         }}
                         onLocate={locate}
+                        onToggleStopView={() => setKeepStopView((value) => !value)}
                     />
                 </>
             )}

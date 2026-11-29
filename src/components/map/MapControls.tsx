@@ -1,5 +1,7 @@
 import FilterAltIcon from "@mui/icons-material/FilterAlt";
 import LayersIcon from "@mui/icons-material/Layers";
+import LockIcon from "@mui/icons-material/Lock";
+import LockOpenIcon from "@mui/icons-material/LockOpen";
 import StarIcon from "@mui/icons-material/Star";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useTranslation } from "react-i18next";
@@ -11,10 +13,13 @@ type Props = {
     favouritesActive: boolean;
     located: boolean;
     locating: boolean;
+    stopSelected: boolean;
+    keepStopView: boolean;
     onFilter: () => void;
     onLayers: () => void;
     onFavourites: () => void;
     onLocate: () => void;
+    onToggleStopView: () => void;
 };
 
 const LOCATE_IDLE =
@@ -31,12 +36,40 @@ const STOP_EVENTS = {
 };
 
 // Two bottom-right corners as in czynaczas: GPS + zoom, and the filter / layers / favourites bar above them.
-export const MapControls = ({ map, showBar, filterActive, favouritesActive, located, locating, onFilter, onLayers, onFavourites, onLocate }: Props) => {
+export const MapControls = ({
+    map,
+    showBar,
+    filterActive,
+    favouritesActive,
+    located,
+    locating,
+    stopSelected,
+    keepStopView,
+    onFilter,
+    onLayers,
+    onFavourites,
+    onLocate,
+    onToggleStopView,
+}: Props) => {
     const { t } = useTranslation();
     const locateState = locating ? "loading" : located ? "located" : "idle";
     return (
         <>
             <div className="mapgl-bottom-right" {...STOP_EVENTS}>
+                {stopSelected && (
+                    <div className="mapgl-bar mapgl-control">
+                        <button
+                            type="button"
+                            className={`mapgl-filter-button${keepStopView ? " bg-primary text-white" : ""}`}
+                            title={t(keepStopView ? "map.resumeStopAutoCenter" : "map.keepStopView")}
+                            aria-label={t(keepStopView ? "map.resumeStopAutoCenter" : "map.keepStopView")}
+                            aria-pressed={keepStopView}
+                            onClick={onToggleStopView}
+                        >
+                            {keepStopView ? <LockIcon fontSize="small" /> : <LockOpenIcon fontSize="small" />}
+                        </button>
+                    </div>
+                )}
                 <div className="mapgl-bar mapgl-control">
                     <button
                         type="button"
