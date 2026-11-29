@@ -1,9 +1,10 @@
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import CloseIcon from "@mui/icons-material/Close";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import ShareIcon from "@mui/icons-material/Share";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
-import { Box, Button, IconButton, Skeleton, Tab, Tabs, Typography } from "@mui/material";
+import { Box, Button, IconButton, Skeleton, Tab, Tabs, Tooltip, Typography } from "@mui/material";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useCity } from "@/api/cities";
@@ -256,7 +257,9 @@ export const StopSheet = ({ city, stopCity, stopId, linkedWstStopIds, hasBack, o
         try {
             await navigator.clipboard.writeText(value);
             toast.show(`${t("global.copied")} "${value}"`);
-        } catch {}
+        } catch {
+            toast.show(t("global.error"));
+        }
     };
 
     const share = async () => {
@@ -306,20 +309,27 @@ export const StopSheet = ({ city, stopCity, stopId, linkedWstStopIds, hasBack, o
                         <span />
                     )}
                     {stop && (
-                        <PopupInfo
-                            element={
-                                <Typography variant="body2" style={{ cursor: "pointer" }}>
-                                    ID: {shortId}
-                                </Typography>
-                            }
-                            popupContent={
-                                <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-                                    <CopyRow label="ID" value={stopId} onCopy={copy} />
-                                    <CopyRow label={t("global.name")} value={stop[EStopTuple.stopName]} onCopy={copy} />
-                                    {location && <CopyRow label={t("global.coordinates")} value={`${location[1]}, ${location[0]}`} onCopy={copy} />}
-                                </Box>
-                            }
-                        />
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.25 }}>
+                            <PopupInfo
+                                element={
+                                    <Typography variant="body2" style={{ cursor: "pointer" }}>
+                                        ID: {shortId}
+                                    </Typography>
+                                }
+                                popupContent={
+                                    <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+                                        <CopyRow label="ID" value={stopId} onCopy={copy} />
+                                        <CopyRow label={t("global.name")} value={stop[EStopTuple.stopName]} onCopy={copy} />
+                                        {location && <CopyRow label={t("global.coordinates")} value={`${location[1]}, ${location[0]}`} onCopy={copy} />}
+                                    </Box>
+                                }
+                            />
+                            <Tooltip title={t("global.copy")}>
+                                <IconButton size="small" aria-label={`${t("global.copy")} ID`} onClick={() => copy(stopId)}>
+                                    <ContentCopyIcon sx={{ fontSize: "0.9rem" }} />
+                                </IconButton>
+                            </Tooltip>
+                        </Box>
                     )}
                 </SheetInfoRow>
             </Box>

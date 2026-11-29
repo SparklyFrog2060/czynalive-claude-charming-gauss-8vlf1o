@@ -35,7 +35,7 @@ import { TripSheet } from "@/components/trip/TripSheet";
 import { useTripLive, type TripLiveState } from "@/components/trip/useTripLive";
 import { VehicleSheet } from "@/components/vehicle/VehicleSheet";
 import { decodePolyline6, formatTime } from "@/lib/transit";
-import { wstExecutionVehicleId, wstTripExecutionId } from "@/api/wst";
+import { isWstRoute, wstExecutionVehicleId, wstTripExecutionId } from "@/api/wst";
 import { vehicleTypeName } from "@/components/departures/VehicleTypeIcon";
 import { stopEtaPopup, stopNamePopup, stopTimePopup } from "@/components/map/popups";
 import { useFavourites } from "@/store/favourites";
@@ -716,19 +716,28 @@ export default function MapPage() {
         }));
         setVehicleFilter(value.vehicles);
         if (!value.routes.length) return;
+        const wstPositions = wstVehicles.filter((vehicle) => value.routes.includes(vehicle[EVehiclePosition.route][ERouteTuple.routeId]));
+        const focusVehicles = (positions: VehiclePosition[]) => {
+            const combined = Array.from(new Map([...positions, ...wstPositions].map((vehicle) => [vehicle[EVehiclePosition.id], vehicle])).values());
+            setToast({ text: `${t("global.found")} ${t("plural.vehicle", { count: combined.length })}.` });
+            if (!map || !combined.length) return;
+            const first = combined[0][EVehiclePosition.location];
+            const bounds = new maplibregl.LngLatBounds(first, first);
+            for (const position of combined) bounds.extend(position[EVehiclePosition.location]);
+            setTimeout(() => map.fitBounds(bounds, { padding: 70, maxZoom: 15, duration: 250 }), 300);
+        };
+        const backendRoutes = value.routes.filter((routeId) => !isWstRoute(routeId));
+        if (!backendRoutes.length) {
+            focusVehicles([]);
+            return;
+        }
         const handle = openSse<unknown, { positions: VehiclePosition[] }>(
             `/${city}/mapFeatures/0/0,0,0,0/stream`,
-            { graph: 1, filterRoutes: value.routes.join(",") },
+            { graph: 1, filterRoutes: backendRoutes.join(",") },
             {
                 onMessage: (message) => {
                     handle.close();
-                    const positions = message.positions ?? [];
-                    setToast({ text: `${t("global.found")} ${t("plural.vehicle", { count: positions.length })}.` });
-                    if (!map || !positions.length) return;
-                    const first = positions[0][EVehiclePosition.location];
-                    const bounds = new maplibregl.LngLatBounds(first, first);
-                    for (const position of positions) bounds.extend(position[EVehiclePosition.location]);
-                    setTimeout(() => map.fitBounds(bounds, { padding: 70, maxZoom: 15, duration: 250 }), 300);
+                    focusVehicles(message.positions ?? []);
                 },
             },
         );
@@ -859,6 +868,7 @@ export default function MapPage() {
                 open={filterOpen}
                 city={city}
                 value={filter}
+                wstVehicles={wstVehicles}
                 onClose={() => setFilterOpen(false)}
                 showStops={showStops}
                 onApply={applyFilter}

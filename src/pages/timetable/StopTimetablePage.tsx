@@ -13,7 +13,7 @@ import { isWstRoute, loadWstStopDirections, loadWstStopTimetable } from "@/api/w
 import { fetchCityAlerts } from "@/components/alerts/api";
 import { typeIcons, vehicleTypeName } from "@/components/departures/VehicleTypeIcon";
 import { PageHeader, PageTemplate } from "@/components/PageHeader";
-import { ExpandableText, routeLink, ShareLine, SmallAction, sortRoutesByTypeId, sortTypes, stopLink, TypeCircles, typeReadableKey, uniqueRoutes, useThemeMode, agencyNameOf } from "@/components/timetable/common";
+import { ExpandableText, isPrivateOperator, PrivateOperatorBadge, routeLink, ShareLine, SmallAction, sortRoutesByTypeId, sortTypes, stopLink, TypeCircles, typeReadableKey, uniqueRoutes, useThemeMode, agencyNameOf } from "@/components/timetable/common";
 import { RouteAlertBox, StopTimetable, SubwayTimetable, type StopTimetableResponse } from "@/components/timetable/StopTimetable";
 import { useRecentStops } from "@/components/timetable/recentStops";
 
@@ -62,6 +62,7 @@ const StopRoutes = ({ city, stopId, stopName, routes, dataCity }: { city: string
                                     <div style={{ display: "flex", alignItems: "center" }}>
                                         {dark ? typeIcons(type).whiteIcon : typeIcons(type).icon}
                                         {route[ERouteTuple.routeName]}
+                                        {isPrivateOperator(route) && <PrivateOperatorBadge />}
                                     </div>
                                 </Button>
                             </Grid>

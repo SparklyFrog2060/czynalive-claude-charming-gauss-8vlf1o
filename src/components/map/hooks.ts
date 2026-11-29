@@ -67,7 +67,12 @@ export const useMapFeatures = (city: string, viewport: Viewport | null, filterRo
             if (cancelled) return;
             // WST route ids are served from the bundled GTFS, not the backend stream.
             const backendRoutes = routeIds.filter((routeId) => !isWstRoute(routeId));
-            const query = backendRoutes.length ? { filterRoutes: backendRoutes.join(","), graph: 1 } : routesKey ? { graph: 1 } : {};
+            if (!backendRoutes.length) {
+                stopsRef.current = mergeWstStops([], wstStops);
+                setState({ positions: [], dots: [], stops: stopsRef.current, error: false, loading: false });
+                return;
+            }
+            const query = { filterRoutes: backendRoutes.join(","), graph: 1 };
             handle = openSse<Initial, Message>(`/${city}/mapFeatures/${zoom}/${viewport.bounds.join(",")}/stream`, query, {
                 onInitial: (initial) => {
                     stopsRef.current = mergeWstStops(initial.stops ?? [], wstStops);

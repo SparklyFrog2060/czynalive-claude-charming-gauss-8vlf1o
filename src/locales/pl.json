@@ -717,6 +717,7 @@
   "shareUrlDescription": "Rozkład jazdy linii i przystanków",
   "routeIdNotFound": "Nie znaleziono linii.",
   "pageTitleRouteId": "Rozkład jazdy - {{type}} Linia {{route_id}} w {{agencyName}}",
+  "privateOperator": "przewoźnik prywatny",
   "pageDescriptionRouteId": "Rozkład jazdy dla wszystkich dni tygodnia z opóźnieniami na drodze - {{type}} Linia {{route_id}} w {{agencyName}}",
   "timetableNotFound": "Nie znaleziono informacji o rozkładzie.",
   "routeShapeNotFound": "Nie znaleziono trasy pojazdu :(",

@@ -33,7 +33,7 @@ import { isWstRoute, loadWstRouteDetails, loadWstStopTimetable, loadWstTrip } fr
 import { fetchCityAlerts } from "@/components/alerts/api";
 import { typeIcons, vehicleTypeName } from "@/components/departures/VehicleTypeIcon";
 import { PageHeader, PageTemplate } from "@/components/PageHeader";
-import { ExpandableText, ShareUrl, stopLink, TypeCircles, typeReadableKey, useUrlTab, agencyNameOf } from "@/components/timetable/common";
+import { ExpandableText, isPrivateOperator, PrivateOperatorBadge, ShareUrl, stopLink, TypeCircles, typeReadableKey, useUrlTab, agencyNameOf } from "@/components/timetable/common";
 import { RouteMinimap, type LineStop } from "@/components/timetable/RouteMinimap";
 import { RouteAlertBox, type StopTimetableResponse } from "@/components/timetable/StopTimetable";
 import { useRouteVehicles } from "@/components/timetable/useRouteVehicles";
@@ -438,12 +438,15 @@ export default function RouteTimetablePage() {
                 <div style={{ display: "flex", placeItems: "center", gap: 10, marginBottom: 10 }}>
                     <TypeCircles types={[routeType]} size={50} />
                     <div>
-                        <Typography variant="h5">
-                            <strong>
-                                {typeLabel} {t("global.route_id")} {routeName}
-                            </strong>{" "}
-                            - {agencyName}
-                        </Typography>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                            <Typography variant="h5">
+                                <strong>
+                                    {typeLabel} {t("global.route_id")} {routeName}
+                                </strong>{" "}
+                                - {agencyName}
+                            </Typography>
+                            {route && isPrivateOperator(route) && <PrivateOperatorBadge />}
+                        </Box>
                         <Typography variant="h5">
                             {headsign ? (
                                 <>

@@ -1,5 +1,5 @@
 import { virtualCitiesOf } from "@/api/virtualCities";
-import { loadWstRoutes } from "@/api/wst";
+import { isWstRoute, loadWstRoutes } from "@/api/wst";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus";
 import RemoveCircleOutlineIcon from "@mui/icons-material/RemoveCircleOutline";
@@ -51,6 +51,7 @@ type Props = {
     open: boolean;
     city: string;
     value: MapFilter;
+    wstVehicles: VehiclePosition[];
     showStops: boolean;
     onClose: () => void;
     onApply: (value: MapFilter, showStops: boolean) => void;
@@ -86,8 +87,8 @@ const useCityOverview = (city: string, open: boolean) => {
                 const routes = ownRoutes;
                 // Wieliczka (WST) lines are not part of the backend route list.
                 const wstRoutes = city === "krakow" ? await loadWstRoutes().catch(() => []) : [];
-                const knownKeys = new Set([...routes, ...virtualRoutes, ...wstRoutes].map(lineKey));
-                const wstExtra = wstRoutes.filter((route) => knownKeys.has(lineKey(route)) && !ownKeys.has(lineKey(route)));
+                const knownKeys = new Set([...routes, ...virtualRoutes].map(lineKey));
+                const wstExtra = wstRoutes.filter((route) => !knownKeys.has(lineKey(route)));
                 if (closed) return;
                 const base: Overview = overviewCache.get(city) ?? { routes, displayRoutes: [...routes, ...wstExtra], lineCounts: {}, typeCounts: {}, stopsCount: 0 };
                 setOverview({ ...base, routes, displayRoutes: [...routes, ...wstExtra] });
@@ -96,7 +97,7 @@ const useCityOverview = (city: string, open: boolean) => {
                 let stopsCount = base.stopsCount;
                 handle = openSse<{ stops: StopTuple[] }, { positions: VehiclePosition[] }>(
                     `/${city}/mapFeatures/15/${bounds}/stream`,
-                    { graph: 1, filterRoutes: [...new Set([...routes, ...virtualRoutes].map((route) => route[ERouteTuple.routeId]))].join(",") },
+                    { graph: 1, filterRoutes: [...new Set([...routes, ...virtualRoutes].map((route) => route[ERouteTuple.routeId]).filter((routeId) => !isWstRoute(routeId)))].join(",") },
                     {
                         onInitial: (initial) => {
                             stopsCount = initial.stops?.length ?? 0;
@@ -394,7 +395,7 @@ const VehiclesTab = ({ city, selected, onChange }: { city: string; selected: str
 };
 
 // "Filtruj mapę": lines (per type or one by one), stops toggle and individual vehicles.
-export const FilterDialog = ({ open, city, value, showStops, onClose, onApply, onReset, onToast }: Props) => {
+export const FilterDialog = ({ open, city, value, wstVehicles, showStops, onClose, onApply, onReset, onToast }: Props) => {
     const { t } = useTranslation();
     const dark = useThemeMode() === "dark";
     const [tab, setTab] = useState<"lines" | "vehicles">("lines");
@@ -422,6 +423,17 @@ export const FilterDialog = ({ open, city, value, showStops, onClose, onApply, o
             ),
         [overview?.displayRoutes],
     );
+    const wstCounts = useMemo(() => {
+        const lineCounts: Record<string, number> = {};
+        const typeCounts: Record<number, number> = {};
+        for (const vehicle of wstVehicles) {
+            const route = vehicle[EVehiclePosition.route];
+            const key = lineKey(route);
+            lineCounts[key] = (lineCounts[key] ?? 0) + 1;
+            typeCounts[route[ERouteTuple.routeType]] = (typeCounts[route[ERouteTuple.routeType]] ?? 0) + 1;
+        }
+        return { lineCounts, typeCounts };
+    }, [wstVehicles]);
     const types = useMemo(() => [...new Set(routes.map((route) => route[ERouteTuple.routeType]))].sort((a, b) => typeRank(a) - typeRank(b)), [routes]);
     const byId = useMemo(() => new Map(routes.map((route) => [route[ERouteTuple.routeId], route])), [routes]);
     const text = query.trim().toUpperCase();
@@ -523,7 +535,7 @@ export const FilterDialog = ({ open, city, value, showStops, onClose, onApply, o
                             <Grid container spacing={1} sx={{ pt: 1 }}>
                                 {types.map((type) => (
                                     <Grid key={type} size="grow">
-                                        <TypeButton type={type} selected={selectedTypes.has(type)} count={overview.typeCounts[type] ?? 0} onClick={() => toggleType(type)} />
+                                        <TypeButton type={type} selected={selectedTypes.has(type)} count={(overview.typeCounts[type] ?? 0) + (wstCounts.typeCounts[type] ?? 0)} onClick={() => toggleType(type)} />
                                     </Grid>
                                 ))}
                                 <Grid size="grow">
@@ -542,7 +554,7 @@ export const FilterDialog = ({ open, city, value, showStops, onClose, onApply, o
                                             <LineButton
                                                 route={route}
                                                 selected={lines.includes(route[ERouteTuple.routeId])}
-                                                count={overview.lineCounts[lineKey(route)] ?? 0}
+                                                count={(overview.lineCounts[lineKey(route)] ?? 0) + (wstCounts.lineCounts[lineKey(route)] ?? 0)}
                                                 onClick={() => toggleLine(route[ERouteTuple.routeId])}
                                             />
                                         </Grid>

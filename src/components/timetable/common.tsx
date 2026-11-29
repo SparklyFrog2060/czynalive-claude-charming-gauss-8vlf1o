@@ -1,6 +1,6 @@
 import IosShareIcon from "@mui/icons-material/IosShare";
 import ShareIcon from "@mui/icons-material/Share";
-import { Box, Button, IconButton, Snackbar, Typography } from "@mui/material";
+import { Box, Button, Chip, IconButton, Snackbar, Typography } from "@mui/material";
 import Grid from "@mui/material/Grid2";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,6 +39,13 @@ export const uniqueRoutes = <T extends RouteTuple>(routes: T[]): T[] => {
         seen.add(key);
         return true;
     });
+};
+
+export const isPrivateOperator = (route: RouteTuple) => route[ERouteTuple.routeAgency] === "MALBUS";
+
+export const PrivateOperatorBadge = () => {
+    const { t } = useTranslation();
+    return <Chip size="small" variant="outlined" label={t("timetables.privateOperator")} sx={{ height: 20, fontSize: "0.65rem" }} />;
 };
 
 export const sortTypes = (types: number[]) => [...new Set(types)].sort((a, b) => typeRank(a) - typeRank(b));
@@ -102,6 +109,7 @@ export const RouteButton = ({ route, to, selected = false, onClick, sx }: { rout
                 {!to && selected ? typeIcons(type).whiteIcon : <TypeGlyph type={type} />}
                 {route[ERouteTuple.routeName]}
             </Box>
+            {isPrivateOperator(route) && <PrivateOperatorBadge />}
         </Button>
     );
 };
