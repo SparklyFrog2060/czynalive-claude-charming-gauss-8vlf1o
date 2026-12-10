@@ -12,6 +12,7 @@ import { cityGet } from "@/api/client";
 import { EDeparture, ERouteTuple, EStopDepartureTuple, EStopTuple, ETripTuple, type RouteTuple, type StopDepartureTuple, type StopTupleDetailed } from "@/api/types";
 import { useApi } from "@/api/useApi";
 import { isWstRoute, isWstStopId, loadWstStopDirections, loadWstStopTimetable } from "@/api/wst";
+import { isMalBusRoute, loadMalBusStopDirections, loadMalBusStopDirectionsForStop, loadMalBusStopTimetable, loadMalBusStopTimetableForStop, loadMalBusStops } from "@/api/malbus";
 import { DepartureRow } from "@/components/departures/DepartureRow";
 import { useNow } from "@/components/departures/departureUtils";
 import { MarqueeText, PopupInfo, StopNameBadge } from "@/components/departures/parts";
@@ -159,6 +160,14 @@ const SheetSchedule = ({ city, stop, wstStopId }: { city: string; stop: StopTupl
             ? (signal) =>
                   isWstRoute(route[ERouteTuple.routeId])
                       ? loadWstStopTimetable(wstStopId ?? stopId, route[ERouteTuple.routeId], signal)
+                      : isMalBusRoute(route[ERouteTuple.routeId])
+                        ? (async () => {
+                              const malBusStops = await loadMalBusStops();
+                              if (wstStopId && malBusStops.some((entry) => entry[EStopTuple.stopId] === wstStopId)) {
+                                  return loadMalBusStopTimetable(wstStopId, route[ERouteTuple.routeId]);
+                              }
+                              return loadMalBusStopTimetableForStop(stop, route[ERouteTuple.routeId]);
+                          })()
                       : cityGet<StopTimetableResponse>(stop[EStopTuple.city], `/stops/${stopId}/timetable/${route[ERouteTuple.routeId]}`, undefined, signal)
             : null,
         [stopId, route?.[ERouteTuple.routeId]],
@@ -231,9 +240,18 @@ export const StopSheet = ({ city, stopCity, stopId, linkedWstStopIds, hasBack, o
             const primary: { stop: StopTupleDetailed } = isWstStopId(stopId)
                 ? await loadWstStopDirections(stopId, signal)
                 : await cityGet<{ stop: StopTupleDetailed }>(stopCity, `/stops/${encodeURIComponent(stopId)}/directions`, undefined, signal);
-            if (!linkedWstStopIds.length || isWstStopId(stopId)) return primary;
-            const linked = await loadWstStopDirections(linkedWstStopIds[0], signal);
-            const routes = [...new Map([...(primary.stop[EStopTuple.routes] ?? []), ...(linked.stop[EStopTuple.routes] ?? [])].map((route) => [route[ERouteTuple.routeId], route])).values()];
+            const linkedWstId = linkedWstStopIds.find((id) => id !== stopId);
+            const [linked, malBus] = await Promise.all([
+                linkedWstId ? loadWstStopDirections(linkedWstId, signal) : Promise.resolve(null),
+                loadMalBusStopDirectionsForStop(primary.stop),
+            ]);
+            const linkedMalBus =
+                !malBus && linkedWstId
+                    ? await loadMalBusStops().then((stops) => stops.some((stop) => stop[EStopTuple.stopId] === linkedWstId) ? loadMalBusStopDirections(linkedWstId) : null)
+                    : null;
+            const additionalRoutes = [...(linked?.stop[EStopTuple.routes] ?? []), ...(malBus?.stop[EStopTuple.routes] ?? linkedMalBus?.stop[EStopTuple.routes] ?? [])];
+            if (additionalRoutes.length === 0) return primary;
+            const routes = [...new Map([...(primary.stop[EStopTuple.routes] ?? []), ...additionalRoutes].map((route) => [route[ERouteTuple.routeId], route])).values()];
             const stop: StopTupleDetailed = [
                 primary.stop[0], primary.stop[1], primary.stop[2], primary.stop[3], primary.stop[4], primary.stop[5], primary.stop[6],
                 primary.stop[7] ?? "", routes, primary.stop[9] ?? [],

@@ -1,0 +1,85 @@
+stop_id,stop_name,stop_lat,stop_lon
+1831921:1898265,Janowice Szwaby,49.949466,20.006790
+1831927:1898270,Janowice Granica,49.944043,20.005905
+1831930:1898275,Janowice Szkoła,49.954078,20.013114
+1832010:1898507,Rzeszotary Panciawa,49.934825,19.999328
+2359046:1898272,Janowice Panciawa I,49.939213,20.005470
+agh-ur01-x0uc3,AGH / UR,50.06428,19.92436
+agh-ur02-wz650,AGH / UR,50.06283,19.92314
+borek-falecki02-x4y2t,Borek Fałęcki,50.0117,19.92758
+borek-falecki03-x4k6v,Borek Fałęcki,50.01191,19.92733
+gora-borkowska02-x1zka,Góra Borkowska,50.00741,19.92528
+gora-borkowska03-x0yiq,Góra Borkowska,50.00664,19.92454
+jubilat03-x4b9x,Jubilat,50.05649,19.92712
+jubilat04-x3sr5,Jubilat,50.05609,19.92672
+judyma01-wxhhb,Judyma,50.00145,19.92179
+judyma02-wyiiw,Judyma,50.0024,19.92261
+kapielowa03-wx3km,Kąpielowa,49.99901,19.92153
+kapielowa04-wxctw,Kąpielowa,49.99881,19.92166
+konopnickiej01-x70gx,Konopnickiej,50.05285,19.92919
+konopnickiej02-x7izj,Konopnickiej,50.05274,19.92958
+lagiewniki-ska04-xbriy,Łagiewniki SKA,50.02184,19.93289
+lagiewniki-ska09-xa7yh,Łagiewniki SKA,50.02006,19.93167
+lagiewniki06-xgwrq,Łagiewniki,50.02944,19.93694
+lagiewniki11-xg0cw,Łagiewniki,50.02881,19.93622
+ludwinow01-xe30w,Ludwinów,50.04324,19.93474
+ludwinow02-xeq69,Ludwinów,50.04327,19.93516
+merkuriusza-polskiego01-xjh2z,Merkuriusza Polskiego,49.99307,19.9389
+merkuriusza-polskiego02-xl0mv,Merkuriusza Polskiego,49.99269,19.94014
+muzeum-narodowe04-x1vbu,Muzeum Narodowe,50.05864,19.9252
+muzeum-narodowe05-x1qpi,Muzeum Narodowe,50.0598,19.92512
+nowy-kleparz03-xhfmo,Nowy Kleparz,50.07362,19.93727
+park-zdrojowy01-xebwc,Park Zdrojowy,49.99315,19.93489
+park-zdrojowy02-xg02w,Park Zdrojowy,49.99283,19.93623
+plac-inwalidow03-x46qu,Plac Inwalidów,50.06938,19.92695
+plac-inwalidow04-x2rtc,Plac Inwalidów,50.06881,19.9259
+radio-krakow01-x8k66,Radio Kraków,50.07181,19.93044
+radio-krakow02-x758u,Radio Kraków,50.07175,19.92933
+rondo-grunwaldzkie03-xazyb,Rondo Grunwaldzkie,50.04825,19.93234
+rondo-grunwaldzkie06-xc5md,Rondo Grunwaldzkie,50.04852,19.93315
+rondo-matecznego05-xkrpt,Rondo Matecznego,50.03693,19.93991
+rondo-matecznego06-xl0z8,Rondo Matecznego,50.03718,19.94013
+rzemieslnicza04-xjcrg,Rzemieślnicza,50.0332,19.93884
+rzeszotary-panciawa01-zhjrd,Rzeszotary Panciawa,49.93214,19.99343
+rzeszotary-panciawa02-ziu22,Rzeszotary Panciawa,49.93222,19.99441
+rzeszotary-zalesie01-z17sm,Rzeszotary Zalesie,49.93175,19.98073
+rzeszotary-zalesie02-z2478,Rzeszotary Zalesie,49.93156,19.9814
+sawiczewskich01-xrtzc,Sawiczewskich,49.98963,19.9454
+sawiczewskich02-xsqei,Sawiczewskich,49.99137,19.94606
+swiatniki-gorne-bielowicza-szkola01-yepmw,Świątniki Górne Bielowicza Szkoła,49.93515,19.96316
+swiatniki-gorne-bielowicza-szkola02-ydfc7,Świątniki Górne Bielowicza Szkoła,49.9351,19.96219
+swiatniki-gorne-centrum01-y1uny,Świątniki Górne Centrum,49.93421,19.95316
+swiatniki-gorne-centrum02-y2vpc,Świątniki Górne Centrum,49.93437,19.95402
+swiatniki-gorne-krakowska01-xp4d4,Świątniki Górne Krakowska,49.93841,19.94328
+swiatniki-gorne-krakowska02-xoh7v,Świątniki Górne Krakowska,49.93874,19.94284
+swiatniki-gorne-piasna-gorka02-ysccn,Świątniki Górne Piasna Górka,49.93193,19.97375
+swiatniki-gorne-skrzyzowanie01-yjgxb,Świątniki Górne Skrzyżowanie,49.93427,19.9669
+swiatniki-gorne-skrzyzowanie02-yk8pa,Świątniki Górne Skrzyżowanie,49.93422,19.96745
+swiatniki-gorne-urzad-miasta-i-gminy01-xs7g1,Świątniki Górne Urząd Miasta i Gminy,49.93451,19.94572
+swiatniki-gorne-urzad-miasta-i-gminy02-xtd3z,Świątniki Górne Urząd Miasta i Gminy,49.93426,19.94664
+swoszowice-szkola04-xsqfc,Swoszowice Szkoła,49.99436,19.94607
+szybisko01-xo8d0,Szybisko,49.99082,19.94255
+ukraina01-xt8sq,Ukraina,49.97535,19.94645
+ukraina02-xsh0t,Ukraina,49.9757,19.94589
+wilga01-x8jkv,Wilga,49.99512,19.93039
+wilga02-x8su5,Wilga,49.9949,19.93059
+wroblowice-szkola01-xqswg,Wróblowice Szkoła,49.98399,19.94463
+wroblowice-szkola02-xqo9y,Wróblowice Szkoła,49.98455,19.94454
+wroblowice02-xqjm6,Wróblowice,49.98061,19.9444
+wroblowice06-xqjlt,Wróblowice,49.97932,19.94436
+wrzasowice-bonifraterska01-xtr3w,Wrząsowice Bonifraterska,49.94841,19.94688
+wrzasowice-bonifraterska02-xu0d2,Wrząsowice Bonifraterska,49.94776,19.94707
+wrzasowice-centrum01-xq0xr,Wrząsowice Centrum,49.9599,19.94398
+wrzasowice-centrum02-xqett,Wrząsowice Centrum,49.96009,19.94427
+wrzasowice-kowaleca01-xs2yv,Wrząsowice Kowaleca,49.9543,19.94556
+wrzasowice-kowaleca02-xt402,Wrząsowice Kowaleca,49.95382,19.94641
+wrzasowice-pileckiego01-xsurq,Wrząsowice Pileckiego,49.95738,19.94618
+wrzasowice-pileckiego02-xsurr,Wrząsowice Pileckiego,49.95747,19.94618
+wrzasowice-spacerowa01-xsgz2,Wrząsowice Spacerowa,49.96944,19.94592
+wrzasowice-spacerowa02-xsq8h,Wrząsowice Spacerowa,49.96974,19.9461
+wrzasowice-wrzosowa01-xsgxe,Wrząsowice Wrzosowa,49.96343,19.94587
+wrzasowice-wrzosowa02-xsgxh,Wrząsowice Wrzosowa,49.96368,19.94586
+wrzasowice-zielona01-xpdnk,Wrząsowice Zielona,49.94243,19.94345
+wrzasowice-zielona02-xq5fq,Wrząsowice Zielona,49.94295,19.94407
+zbydniowice02-xu0jw,Zbydniowice,49.97241,19.94712
+zbydniowice03-xu56s,Zbydniowice,49.97324,19.94722

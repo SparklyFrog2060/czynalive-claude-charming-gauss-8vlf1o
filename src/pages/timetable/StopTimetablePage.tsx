@@ -10,6 +10,7 @@ import { cityGet } from "@/api/client";
 import { ERouteTuple, EStopTuple, type RouteTuple, type StopTupleDetailed } from "@/api/types";
 import { useApi } from "@/api/useApi";
 import { isWstRoute, loadWstStopDirections, loadWstStopTimetable } from "@/api/wst";
+import { isLocalStaticRoute, isMalBusRoute, loadMalBusStopDirections, loadMalBusStopDirectionsForStop, loadMalBusStopTimetable, loadMalBusStopTimetableForStop, loadMalBusStops } from "@/api/malbus";
 import { fetchCityAlerts } from "@/components/alerts/api";
 import { typeIcons, vehicleTypeName } from "@/components/departures/VehicleTypeIcon";
 import { PageHeader, PageTemplate } from "@/components/PageHeader";
@@ -81,25 +82,45 @@ export default function StopTimetablePage() {
     const cityInfo = useCity(city);
     const { t } = useTranslation();
     const { add: addRecent } = useRecentStops(city);
-    const agencyName = agencyNameOf(city, cityInfo);
+    const cityAgencyName = agencyNameOf(city, cityInfo);
     const cityName = cityInfo?.name ?? city;
     const timeZone = cityInfo?.timezone;
 
     const meta = useApi(
         async (signal) => {
             if (routeId && isWstRoute(routeId)) return loadWstStopDirections(stopId, signal);
+            if (routeId && isMalBusRoute(routeId)) {
+                const malBusStops = await loadMalBusStops();
+                if (malBusStops.some((stop) => stop[EStopTuple.stopId] === stopId)) return loadMalBusStopDirections(stopId);
+                const apiMeta = await cityGet<DirectionsResponse>(dataCity, `/stops/${encodeURIComponent(stopId)}/directions`, undefined, signal);
+                const malBusMeta = await loadMalBusStopDirectionsForStop(apiMeta.stop);
+                if (!malBusMeta) throw new Error("STOP_NOT_FOUND");
+                return malBusMeta;
+            }
             const apiMeta = await cityGet<DirectionsResponse>(dataCity, `/stops/${encodeURIComponent(stopId)}/directions`, undefined, signal).catch(async (error) => {
                 if (dataCity !== "krakow" || signal.aborted) throw error;
                 return null;
             });
-            if (!apiMeta) return loadWstStopDirections(stopId, signal);
+            if (!apiMeta) {
+                const malBusStops = await loadMalBusStops();
+                if (malBusStops.some((stop) => stop[EStopTuple.stopId] === stopId)) return loadMalBusStopDirections(stopId);
+                return loadWstStopDirections(stopId, signal);
+            }
             if (dataCity !== "krakow") return apiMeta;
-            const wstMeta = await loadWstStopDirections(stopId, signal).catch(() => null);
-            if (!wstMeta) return apiMeta;
-            const routes = [...(apiMeta.stop[EStopTuple.routes] as RouteTuple[]), ...wstMeta.stop[EStopTuple.routes]];
+            const [wstMeta, malBusMeta] = await Promise.all([
+                loadWstStopDirections(stopId, signal).catch(() => null),
+                loadMalBusStopDirectionsForStop(apiMeta.stop),
+            ]);
+            if (!wstMeta && !malBusMeta) return apiMeta;
+            const routes = [
+                ...(apiMeta.stop[EStopTuple.routes] as RouteTuple[]),
+                ...(wstMeta?.stop[EStopTuple.routes] ?? []),
+                ...(malBusMeta?.stop[EStopTuple.routes] ?? []),
+            ];
+            const directions = [...apiMeta.directions, ...(wstMeta?.directions ?? []), ...(malBusMeta?.directions ?? [])];
             return {
                 stop: [...apiMeta.stop.slice(0, EStopTuple.routes), routes, apiMeta.stop[EStopTuple.entrances]] as StopTupleDetailed,
-                directions: [...apiMeta.directions, ...wstMeta.directions],
+                directions,
             };
         },
         [dataCity, stopId, routeId],
@@ -109,8 +130,14 @@ export default function StopTimetablePage() {
             ? async (signal) => {
                   const stop = encodeURIComponent(stopId);
                   const route = encodeURIComponent(routeId);
+                  if (isWstRoute(routeId)) return loadWstStopTimetable(stopId, routeId, signal);
+                  if (isMalBusRoute(routeId)) {
+                      const malBusStops = await loadMalBusStops();
+                      if (malBusStops.some((entry) => entry[EStopTuple.stopId] === stopId)) return loadMalBusStopTimetable(stopId, routeId);
+                      const apiMeta = await cityGet<DirectionsResponse>(dataCity, `/stops/${stop}/directions`, undefined, signal);
+                      return loadMalBusStopTimetableForStop(apiMeta.stop, routeId);
+                  }
                   try {
-                      if (isWstRoute(routeId)) return await loadWstStopTimetable(stopId, routeId, signal);
                       return await cityGet<StopTimetableResponse>(dataCity, `/cnc/timetable/stop/${stop}/${route}`, undefined, signal);
                   } catch (error) {
                       if (signal.aborted) throw error;
@@ -120,11 +147,12 @@ export default function StopTimetablePage() {
             : null,
         [dataCity, stopId, routeId],
     );
-    const alerts = useApi(routeId ? (signal) => fetchCityAlerts(dataCity, signal) : null, [dataCity, routeId]);
+    const alerts = useApi(routeId && !isLocalStaticRoute(routeId) ? (signal) => fetchCityAlerts(dataCity, signal) : null, [dataCity, routeId]);
 
     const stop = meta.data?.stop;
     const routes = useMemo(() => uniqueRoutes(sortRoutesByTypeId((stop?.[EStopTuple.routes] as RouteTuple[] | undefined) ?? [])), [stop]);
     const route = routeId ? ((stop?.[EStopTuple.routes] as RouteTuple[] | undefined) ?? []).find((entry) => entry[ERouteTuple.routeId] === routeId) : undefined;
+    const agencyName = route && route[ERouteTuple.routeAgency] === "MALBUS" ? route[ERouteTuple.routeName] : cityAgencyName;
     const stopName = stop?.[EStopTuple.stopName] ?? "";
     const routeName = route?.[ERouteTuple.routeName] ?? routeId ?? "";
     const headsign = meta.data?.directions.find((entry) => entry[0][ERouteTuple.routeId] === routeId)?.[2] ?? route?.[ERouteTuple.routeLongName] ?? "";

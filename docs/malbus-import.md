@@ -1,35 +1,32 @@
-# Mal-Bus data preparation
+# Mal-Bus GTFS feed
 
-Mal-Bus is not included in the app yet. Do not add a route, timetable, or stops until the operator data has been supplied and checked.
+The static Mal-Bus route between Janowice and Kraków is bundled at `public/gtfs/malbus`. Its trips are weekdays except Polish public holidays; it has no live vehicle feed.
 
-## Stop-order CSV for road shapes
+## Rebuild from the supplied timetables
 
-Save the ordered stops as UTF-8 CSV with these required columns:
+The source files use UTF-8 with BOM, semicolon delimiters, and one row per stop:
 
-```csv
-route_id,direction_id,stop_sequence,stop_id
-```
+- `IDrozklad_Janowice-Krakow.csv`
+- `IDrozklad_Krakow-Janowice.csv`
 
-- `route_id`: stable GTFS route ID (for the first line, use `mal-bus`).
-- `direction_id`: `0` or `1` for the two directions.
-- `stop_sequence`: integer increasing in travel order, starting at `1`.
-- `stop_id`: existing stop ID in the Krakow transit API, not the stop name.
-- Optional `shape_id`: use this to generate separate geometries for branches or different patterns. Without it, rows are grouped by `route_id` and `direction_id`.
+Each `Kurs N` column becomes a separate GTFS trip. IDs in the `stop_id` column are validated against the Kraków API; the Wieliczka-only IDs are resolved from the bundled WST stops. Rows whose stop ID starts with `brak ID`/`BRAK ID`, including the explicitly marked “nie dodawaj tego” row, are skipped and reported. The supplied files have three such rows in total.
 
-The same file may contain several directions and routes. If the eventual timetable CSV has one row per trip-stop, provide a separate deduplicated stop-order CSV for each route pattern, or add `shape_id` to distinguish variants.
-
-## Generate road-following GTFS geometry
-
-From the repository root, run:
+Run the importer from the repository root:
 
 ```sh
-python3 scripts/generate-road-shapes.py path/to/stops.csv path/to/shapes.txt
+python3 scripts/import-malbus-csv.py \
+  --outbound "/path/to/IDrozklad_Janowice-Krakow.csv" \
+  --inbound "/path/to/IDrozklad_Krakow-Janowice.csv"
 ```
 
-The generator resolves each stop ID to its coordinates using the Krakow API, then requests the road path from the OSRM-compatible routing service. It writes GTFS `shapes.txt` rows with cumulative distance. Network/service errors and unknown stop IDs fail explicitly; no approximate straight-line path is written as a fallback.
+The importer validates stop IDs and times, writes the GTFS tables into `public/gtfs/malbus`, and writes the ordered shape input to `scripts/data/malbus-stop-order.csv`. The default service range is 2026-01-01 through 2027-12-31, matching the bundled WST feed; override it with `--start-date YYYYMMDD` and `--end-date YYYYMMDD` when the operator supplies a different validity period. Weekday public holidays are removed with `calendar_dates.txt`.
 
-The default routing endpoint is a shared public OSRM demo service and is suitable for occasional manual generation only. Review the generated geometry against the actual service path before adding it. `--api-base` and `--router-url` can be used to select self-hosted services.
+The current feed contains one route named `Mal-Bus`, 14 trips (seven per direction), and 84 distinct identified stops. Stop rows without IDs are not added as artificial stops.
 
-## Import requirements
+## Road-following shapes
 
-The eventual feed should use agency ID `MALBUS` and agency name `Mal-Bus`. Set the route's `route_short_name` to `Mal-Bus`, and link its trips to generated shape IDs through `shape_id`. Provide the timetable in GTFS-compatible trips/stop-times and calendar data, with the original timetable source and its verification date recorded. Do not imply live vehicle positions unless the operator provides a real-time feed.
+The importer invokes `scripts/generate-road-shapes.py` for both directions. The shape generator resolves standard Kraków stop IDs through the API and reads WST-only stop coordinates from `public/gtfs/wst/stops.txt`; it then requests road geometry from the OSRM-compatible routing service. It writes GTFS `shapes.txt` with cumulative distances. Routing or stop lookup errors fail explicitly rather than producing straight-line fallback geometry.
+
+The default OSRM endpoint is a shared demo service and is intended for occasional manual generation. Review `public/gtfs/malbus/shapes.txt` against the actual bus path before redistributing it. `--api-base` and `--router-url` can be used to select self-hosted services when regenerating shapes directly.
+
+The operator website was not included in the supplied data; `agency_url` is left empty until verified. The app marks this route as a private operator and does not request or imply live vehicle positions.

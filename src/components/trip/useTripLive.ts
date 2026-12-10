@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { StopDepartureStatus, type AlertTuple, type ItineraryStop, type ItineraryTuple, type TripStopTime, type TripTuple, type VehiclePosition, type VehiclePositionDetailed } from "@/api/types";
 import { openSse } from "@/components/map/sse";
 import { loadWstTrip, loadWstTripExecution, resolveWstBlockExecution, wstBlockFromVehicleId, wstExecutionIdFromVehicleId } from "@/api/wst";
+import { loadMalBusTrip } from "@/api/malbus";
 
 export type TripLiveState = {
     city: string;
@@ -33,6 +34,30 @@ export const useTripLive = (kind: "vehicle" | "trip", city: string, id: string |
         if (kind === "trip" && id.startsWith("WST_")) {
             let cancelled = false;
             loadWstTrip(id.slice(4))
+                .then((details) => {
+                    if (cancelled) return;
+                    const itinerary: ItineraryTuple = [
+                        details.stops.map(([stop, alight, distance, platform, headsign]): ItineraryStop => [stop, alight, distance, platform, headsign]),
+                        details.shape,
+                    ];
+                    const stops: TripStopTime[] = details.stops.map(([, , , , , arrival, departure]) => [
+                        [arrival, 0, StopDepartureStatus.Scheduled],
+                        [departure, 0, StopDepartureStatus.Scheduled],
+                    ]);
+                    const trip: TripTuple = [id, "krakow", details.route, details.headsign, "", "", []];
+                    setState({ city: "krakow", trip, itinerary, position: null, stops, sequence: 0, alerts: [], connectionError: false });
+                })
+                .catch(() => {
+                    if (!cancelled) setState((prev) => ({ ...prev, city: "krakow", fatal: "TRIP_NOT_FOUND" }));
+                });
+            return () => {
+                cancelled = true;
+            };
+        }
+
+        if (kind === "trip" && id.startsWith("MALBUS_")) {
+            let cancelled = false;
+            loadMalBusTrip(id)
                 .then((details) => {
                     if (cancelled) return;
                     const itinerary: ItineraryTuple = [

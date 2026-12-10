@@ -3,7 +3,8 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { cityGet } from "@/api/client";
 import { ERouteTuple, RouteType, type Point, type RouteTuple, type StopTuple, type VehiclePosition } from "@/api/types";
-import { isWstRoute, loadWstStops, loadWstVehicles, mergeWstStops } from "@/api/wst";
+import { loadWstStops, loadWstVehicles, mergeWstStops } from "@/api/wst";
+import { isLocalStaticRoute } from "@/api/malbus";
 import { openSse } from "./sse";
 import { DETAILED_ZOOM } from "./VehicleLayer";
 
@@ -66,7 +67,7 @@ export const useMapFeatures = (city: string, viewport: Viewport | null, filterRo
         Promise.all([routeIdsPromise, wstStopsPromise]).then(([routeIds, wstStops]) => {
             if (cancelled) return;
             // WST route ids are served from the bundled GTFS, not the backend stream.
-            const backendRoutes = routeIds.filter((routeId) => !isWstRoute(routeId));
+            const backendRoutes = routeIds.filter((routeId) => !isLocalStaticRoute(routeId));
             if (!backendRoutes.length) {
                 stopsRef.current = mergeWstStops([], wstStops);
                 setState({ positions: [], dots: [], stops: stopsRef.current, error: false, loading: false });

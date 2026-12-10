@@ -7,6 +7,7 @@ import { cityGet } from "@/api/client";
 import { ERouteTuple, EStopTuple, type RouteTuple, type StopTuple } from "@/api/types";
 import { useApi } from "@/api/useApi";
 import { loadWstRoutes } from "@/api/wst";
+import { loadMalBusRoutes } from "@/api/malbus";
 import { PageHeader, PageTemplate } from "@/components/PageHeader";
 import { ExpandableText, RouteGrid, routeLink, ShareUrl, sortRoutes, sortTypes, stopLink, TypeFilter, typeReadableKey, uniqueRoutes, useThemeMode, useUrlTab, agencyNameOf } from "@/components/timetable/common";
 import { SearchStatus, StopList, StopSearchField, useDebounced, useStopSearch } from "@/components/timetable/StopSearch";
@@ -101,8 +102,11 @@ export default function TimetableIndexPage() {
         (signal) =>
             cityGet<RouteTuple[]>(city, "/routes", undefined, signal).then(async (apiRoutes) => {
                 if (city !== "krakow") return apiRoutes;
-                const wstRoutes = await loadWstRoutes(signal).catch(() => []);
-                return [...apiRoutes, ...wstRoutes];
+                const [wstRoutes, malBusRoutes] = await Promise.all([
+                    loadWstRoutes(signal).catch(() => []),
+                    loadMalBusRoutes().catch(() => []),
+                ]);
+                return [...apiRoutes, ...wstRoutes, ...malBusRoutes];
             }),
         [city],
     );

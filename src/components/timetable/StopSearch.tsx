@@ -4,6 +4,7 @@ import { ClearButton } from "./SearchField";
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cityGet } from "@/api/client";
+import { loadMalBusStopDirections, loadMalBusStops } from "@/api/malbus";
 import { ERouteTuple, EStopTuple, type RouteTuple, type StopTuple, type StopTupleDetailed } from "@/api/types";
 import { RouteChip } from "@/components/departures/RouteChip";
 import { Highlight, ListRow, ShowMoreButton, StopNameBadge } from "@/components/departures/parts";
@@ -34,11 +35,21 @@ export const useStopSearch = (city: string, query: string) => {
         const controller = new AbortController();
         setState({ loading: true });
         cityGet<RawSearch>(city, "/search", { query: query.trim(), raw: true }, controller.signal)
-            .then((response) => {
+            .then(async (response) => {
                 const results: StopTuple[] = [];
                 for (const group of response.stops ?? []) results.push(...(group[3] as unknown as StopTuple[]));
                 for (const [stopId, stationCity, name] of response.stations ?? []) {
                     if (!results.some((stop) => stop[EStopTuple.stopId] === stopId)) results.push([stopId, stationCity, name, "", [0, 0], [2], null]);
+                }
+                if (city === "krakow") {
+                    const matched = (await loadMalBusStops()).filter((stop) => stop[EStopTuple.stopName].toLocaleLowerCase("pl").includes(query.trim().toLocaleLowerCase("pl")));
+                    const malBusStops = await Promise.all(matched.map((stop) => loadMalBusStopDirections(stop[EStopTuple.stopId])));
+                    for (const { stop } of malBusStops) {
+                        if (!results.some((entry) => entry[EStopTuple.stopId] === stop[EStopTuple.stopId])) {
+                            const baseStop: StopTuple = [stop[0], stop[1], stop[2], stop[3], stop[4], stop[5], stop[6]];
+                            results.push(baseStop);
+                        }
+                    }
                 }
                 setState({ results, loading: false });
             })

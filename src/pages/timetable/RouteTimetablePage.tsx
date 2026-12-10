@@ -30,6 +30,7 @@ import { cityGet } from "@/api/client";
 import { ALIGHT, ERouteTuple, EStopTuple, EVehiclePosition, type Point, type RouteTuple, type StopTuple, type VehiclePosition } from "@/api/types";
 import { useApi } from "@/api/useApi";
 import { isWstRoute, loadWstRouteDetails, loadWstStopTimetable, loadWstTrip } from "@/api/wst";
+import { isLocalStaticRoute, isMalBusRoute, loadMalBusRouteDetails, loadMalBusStopTimetable, loadMalBusTrip } from "@/api/malbus";
 import { fetchCityAlerts } from "@/components/alerts/api";
 import { typeIcons, vehicleTypeName } from "@/components/departures/VehicleTypeIcon";
 import { PageHeader, PageTemplate } from "@/components/PageHeader";
@@ -341,12 +342,16 @@ export default function RouteTimetablePage() {
     const dataCity = params.get("miasto") || city;
     const cityInfo = useCity(city);
     const { t } = useTranslation();
-    const agencyName = agencyNameOf(city, cityInfo);
     const timeZone = cityInfo?.timezone ?? "Europe/Warsaw";
 
-    const local = isWstRoute(routeId);
+    const local = isLocalStaticRoute(routeId);
     const details = useApi(
-        (signal) => (local ? loadWstRouteDetails(routeId, signal) : cityGet<RouteDetails>(dataCity, `/routes/${encodeURIComponent(routeId)}`, undefined, signal)),
+        (signal) =>
+            isWstRoute(routeId)
+                ? loadWstRouteDetails(routeId, signal)
+                : isMalBusRoute(routeId)
+                  ? loadMalBusRouteDetails(routeId)
+                  : cityGet<RouteDetails>(dataCity, `/routes/${encodeURIComponent(routeId)}`, undefined, signal),
         [dataCity, routeId, local],
     );
     const headsigns = useMemo(() => (details.data?.graph ?? []).map((direction) => direction.headsign), [details.data]);
@@ -364,7 +369,12 @@ export default function RouteTimetablePage() {
     const firstStopId = direction?.trunk[0]?.[EStopTuple.stopId];
     const firstStopTimetable = useApi<StopTimetableResponse>(
         firstStopId
-            ? (signal) => (local ? loadWstStopTimetable(firstStopId, routeId, signal) : cityGet<StopTimetableResponse>(dataCity, `/stops/${encodeURIComponent(firstStopId)}/timetable/${encodeURIComponent(routeId)}`, undefined, signal))
+            ? (signal) =>
+                  isWstRoute(routeId)
+                      ? loadWstStopTimetable(firstStopId, routeId, signal)
+                      : isMalBusRoute(routeId)
+                        ? loadMalBusStopTimetable(firstStopId, routeId)
+                        : cityGet<StopTimetableResponse>(dataCity, `/stops/${encodeURIComponent(firstStopId)}/timetable/${encodeURIComponent(routeId)}`, undefined, signal)
             : null,
         [dataCity, firstStopId, routeId, local],
     );
@@ -377,7 +387,17 @@ export default function RouteTimetablePage() {
         const rows = (timetable[String(day)] ?? []).filter((row) => (row[2] & (ALIGHT.AlightOnly | ALIGHT.IsLastStop)) === 0);
         return (rows.find((row) => row[3] === "") ?? rows[0])?.[0];
     }, [firstStopTimetable.data, timeZone]);
-    const trip = useApi(tripRef ? (signal) => (local ? loadWstTrip(tripRef, signal) : cityGet<TripDetails>(dataCity, `/trips/${encodeURIComponent(tripRef)}`, undefined, signal)) : null, [dataCity, tripRef, local]);
+    const trip = useApi(
+        tripRef
+            ? (signal) =>
+                  isWstRoute(routeId)
+                      ? loadWstTrip(tripRef, signal)
+                      : isMalBusRoute(routeId)
+                        ? loadMalBusTrip(tripRef)
+                        : cityGet<TripDetails>(dataCity, `/trips/${encodeURIComponent(tripRef)}`, undefined, signal)
+            : null,
+        [dataCity, tripRef, local, routeId],
+    );
     const vehicles = useRouteVehicles(dataCity, routeId ? [routeId] : [], directionIndex, !!details.data && !local);
     const alerts = useApi(local ? null : (signal) => fetchCityAlerts(dataCity, signal), [dataCity, local]);
 
@@ -387,6 +407,7 @@ export default function RouteTimetablePage() {
 
     const route = details.data?.route;
     const routeName = route?.[ERouteTuple.routeName] ?? routeId;
+    const agencyName = route && isPrivateOperator(route) ? routeName : agencyNameOf(city, cityInfo);
     const routeType = route?.[ERouteTuple.routeType] ?? 3;
     const typeLabel = t(typeReadableKey(routeType));
     const headerTitle = `${t("timetables.timetable")} ${agencyName}`;

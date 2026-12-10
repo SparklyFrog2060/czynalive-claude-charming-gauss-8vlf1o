@@ -1,5 +1,6 @@
 import { virtualCitiesOf } from "@/api/virtualCities";
-import { isWstRoute, loadWstRoutes } from "@/api/wst";
+import { loadWstRoutes } from "@/api/wst";
+import { isLocalStaticRoute, loadMalBusRoutes } from "@/api/malbus";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus";
 import RemoveCircleOutlineIcon from "@mui/icons-material/RemoveCircleOutline";
@@ -86,18 +87,18 @@ const useCityOverview = (city: string, open: boolean) => {
                 const virtualRoutes = virtualLists.flat().filter((route) => !ownKeys.has(lineKey(route)));
                 const routes = ownRoutes;
                 // Wieliczka (WST) lines are not part of the backend route list.
-                const wstRoutes = city === "krakow" ? await loadWstRoutes().catch(() => []) : [];
+                const [wstRoutes, malBusRoutes] = city === "krakow" ? await Promise.all([loadWstRoutes().catch(() => []), loadMalBusRoutes().catch(() => [])]) : [[], []];
                 const knownKeys = new Set([...routes, ...virtualRoutes].map(lineKey));
-                const wstExtra = wstRoutes.filter((route) => !knownKeys.has(lineKey(route)));
+                const localExtra = [...wstRoutes, ...malBusRoutes].filter((route) => !knownKeys.has(lineKey(route)));
                 if (closed) return;
-                const base: Overview = overviewCache.get(city) ?? { routes, displayRoutes: [...routes, ...wstExtra], lineCounts: {}, typeCounts: {}, stopsCount: 0 };
-                setOverview({ ...base, routes, displayRoutes: [...routes, ...wstExtra] });
+                const base: Overview = overviewCache.get(city) ?? { routes, displayRoutes: [...routes, ...localExtra], lineCounts: {}, typeCounts: {}, stopsCount: 0 };
+                setOverview({ ...base, routes, displayRoutes: [...routes, ...localExtra] });
                 const [lon, lat] = cityInfo.location;
                 const bounds = [lon - 0.9, lat - 0.6, lon + 0.9, lat + 0.6].map((value) => value.toFixed(4)).join(",");
                 let stopsCount = base.stopsCount;
                 handle = openSse<{ stops: StopTuple[] }, { positions: VehiclePosition[] }>(
                     `/${city}/mapFeatures/15/${bounds}/stream`,
-                    { graph: 1, filterRoutes: [...new Set([...routes, ...virtualRoutes].map((route) => route[ERouteTuple.routeId]).filter((routeId) => !isWstRoute(routeId)))].join(",") },
+                    { graph: 1, filterRoutes: [...new Set([...routes, ...virtualRoutes].map((route) => route[ERouteTuple.routeId]).filter((routeId) => !isLocalStaticRoute(routeId)))].join(",") },
                     {
                         onInitial: (initial) => {
                             stopsCount = initial.stops?.length ?? 0;
@@ -114,7 +115,7 @@ const useCityOverview = (city: string, open: boolean) => {
                             // Virtual-city lines (trains, coaches) are listed only while they run in the city's area.
                             const withVirtual = [...routes, ...virtualRoutes.filter((route) => lineCounts[lineKey(route)])];
                             const withVirtualKeys = new Set(withVirtual.map(lineKey));
-                            const next = { routes, displayRoutes: [...withVirtual, ...wstExtra.filter((route) => !withVirtualKeys.has(lineKey(route)))], lineCounts, typeCounts, stopsCount };
+                            const next = { routes, displayRoutes: [...withVirtual, ...localExtra.filter((route) => !withVirtualKeys.has(lineKey(route)))], lineCounts, typeCounts, stopsCount };
                             overviewCache.set(city, next);
                             setOverview(next);
                             handle?.close();

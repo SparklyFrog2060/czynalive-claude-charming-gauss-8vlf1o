@@ -35,7 +35,8 @@ import { TripSheet } from "@/components/trip/TripSheet";
 import { useTripLive, type TripLiveState } from "@/components/trip/useTripLive";
 import { VehicleSheet } from "@/components/vehicle/VehicleSheet";
 import { decodePolyline6, formatTime } from "@/lib/transit";
-import { isWstRoute, wstExecutionVehicleId, wstTripExecutionId } from "@/api/wst";
+import { wstExecutionVehicleId, wstTripExecutionId } from "@/api/wst";
+import { isLocalStaticRoute } from "@/api/malbus";
 import { vehicleTypeName } from "@/components/departures/VehicleTypeIcon";
 import { stopEtaPopup, stopNamePopup, stopTimePopup } from "@/components/map/popups";
 import { useFavourites } from "@/store/favourites";
@@ -727,7 +728,7 @@ export default function MapPage() {
             for (const position of combined) bounds.extend(position[EVehiclePosition.location]);
             setTimeout(() => map.fitBounds(bounds, { padding: 70, maxZoom: 15, duration: 250 }), 300);
         };
-        const backendRoutes = value.routes.filter((routeId) => !isWstRoute(routeId));
+        const backendRoutes = value.routes.filter((routeId) => !isLocalStaticRoute(routeId));
         if (!backendRoutes.length) {
             focusVehicles([]);
             return;

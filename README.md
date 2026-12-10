@@ -22,4 +22,4 @@ Adres API: domyślnie `https://api.zbiorkom.live/api6`, nadpisywany przez `VITE_
 
 Część funkcji (komunikaty miasta, odwołane kursy, opóźnienia, ranking miast, brygady całego miasta, opóźnienia na mapie) korzysta z tymczasowych endpointów `/api6/.../cnc/...` z `backend/src/server/endpoints/v6/cnc-joke.ts`. Dopóki nie są wdrożone, strony pokazują „Brak danych” albo liczą to po stronie frontendu. Referencja API: `docs/api6.md`.
 
-Przygotowanie danych Mal-Bus (format CSV i generator geometrii drogowej): `docs/malbus-import.md`.
+Rozkład statyczny Mal-Bus i odtwarzanie feedu z CSV: `docs/malbus-import.md`.
