@@ -312,7 +312,9 @@
   "seoDialogPart1": "Sprawdź opóźnienia autobusów i tramwajów w mieście {{city}}",
   "seoDialogPart2": "Skorzystaj z analizy aktualnych opóźnień i przyspieszeń pojazdów komunikacji miejskiej.",
   "seoDialogPart3": "Sprawdź, które linie autobusowe i linie tramwajowe są najbardziej opóźnione i zoptymalizuj swoją podróż transportem publicznym.",
-  "seoDialogButton": "Sprawdź opóźnienia pojazdów komunikacji miejskiej w mieście {{city}} na żywo"
+  "seoDialogButton": "Sprawdź opóźnienia pojazdów komunikacji miejskiej w mieście {{city}} na żywo",
+  "wstDataUnavailable": "Nie udało się pobrać bieżących danych o opóźnieniach autobusów WST.",
+  "wstDataPartial": "Część bieżących danych o opóźnieniach autobusów WST jest niedostępna."
  },
  "favourites": {
   "favourites": "Ulubione",
@@ -699,6 +701,8 @@
   "tripOnMap": "Kurs na mapie",
   "backToLines": "Powrót do listy linii",
   "scheduleFromStop": "Rozkład jazdy {{- stopName}}",
+  "lastUpdated": "Ostatnia aktualizacja: {{time}}",
+  "dataMayBeStale": "Dane mogą być nieaktualne",
   "liveBoardRefresh": "Na żywo · wieliczka.kiedyprzyjedzie.pl · odświeżono {{time}}",
   "lowFloor": "Niskopodłogowy",
   "airConditioned": "Klimatyzacja",

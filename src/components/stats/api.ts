@@ -1,4 +1,5 @@
 import { apiGet, cityGet } from "@/api/client";
+import { loadWstDelayVehicles } from "@/api/wst";
 import { ERouteTuple, RouteType, type RouteTuple } from "@/api/types";
 
 // Row of GET /api6/:city/cnc/delays (backend cnc-joke.ts).
@@ -26,6 +27,8 @@ export type DelaysRankingResponse = {
 };
 
 export const fetchLiveVehicles = (city: string, signal: AbortSignal) => cityGet<LiveVehiclesResponse>(city, "/cnc/delays", undefined, signal);
+
+export const fetchWstLiveVehicles = async (signal: AbortSignal) => loadWstDelayVehicles(signal);
 
 export const fetchDelaysRanking = (signal: AbortSignal) => apiGet<DelaysRankingResponse>("/cnc/delays-ranking", undefined, signal);
 

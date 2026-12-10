@@ -1,4 +1,5 @@
 import {
+    Alert,
     Box,
     Chip,
     Divider,
@@ -19,14 +20,14 @@ import { RouteType } from "@/api/types";
 import { useApi } from "@/api/useApi";
 import { formatDateTime, isMissingEndpoint } from "@/components/alerts/api";
 import { PageHeader, PageTemplate } from "@/components/PageHeader";
-import { delayMinutesClass, fetchDelaysRanking, type RankingMetrics } from "@/components/stats/api";
+import { computeDelayStats, delayMinutesClass, fetchDelaysRanking, fetchWstLiveVehicles, type RankingMetrics } from "@/components/stats/api";
 import { IS_MOBILE_AGENT } from "@/components/stats/StatsDataGrid";
 import { DescriptionBox, TypeTabs, typePlural, VehicleTypesPill } from "@/components/stats/common";
 
 const RANKING_TYPES = [RouteType.Bus, RouteType.Tram, RouteType.Trolleybus];
 
 type SortKey = "name" | "count" | "avg" | "median";
-type Row = { cityKey: string; name: string; metrics: RankingMetrics };
+type Row = { cityKey: string; name: string; metrics: RankingMetrics; href?: string };
 
 const METRIC_COLUMNS: {
     id: Exclude<SortKey, "name">;
@@ -55,6 +56,7 @@ const METRIC_COLUMNS: {
 export default function DelaysRankingPage() {
     const { t } = useTranslation();
     const { data, error, loading } = useApi((signal) => fetchDelaysRanking(signal), [], 15_000);
+    const wstLive = useApi(fetchWstLiveVehicles, [], 30_000);
     const [vehicleType, setVehicleType] = useState<number | "total">("total");
     const [order, setOrder] = useState<"asc" | "desc">("desc");
     const [orderBy, setOrderBy] = useState<SortKey>("avg");
@@ -66,8 +68,9 @@ export default function DelaysRankingPage() {
                 if (metrics.count > 0) present.add(+type);
             }
         }
+        if (wstLive.data?.vehicles.some((vehicle) => vehicle.delay !== null)) present.add(RouteType.Bus);
         return RANKING_TYPES.filter((type) => present.has(type));
-    }, [data]);
+    }, [data, wstLive.data]);
 
     const rows = useMemo(() => {
         const result: Row[] = [];
@@ -79,13 +82,24 @@ export default function DelaysRankingPage() {
                 metrics: metrics ?? { count: 0, avg: 0, median: 0 },
             });
         }
+        if (wstLive.data && (vehicleType === "total" || vehicleType === RouteType.Bus)) {
+            const stats = computeDelayStats(wstLive.data.vehicles, "krakow");
+            if (stats.count > 0) {
+                result.push({
+                    cityKey: "wst",
+                    name: "Wieliczka (WST)",
+                    href: "/krakow/opoznienia-autobusy-tramwaje",
+                    metrics: { count: stats.count, avg: stats.avg, median: stats.median },
+                });
+            }
+        }
         return result.sort((a, b) => {
             if (a.metrics.count === 0 && b.metrics.count > 0) return 1;
             if (b.metrics.count === 0 && a.metrics.count > 0) return -1;
             const diff = orderBy === "name" ? a.name.localeCompare(b.name, "pl") : a.metrics[orderBy] - b.metrics[orderBy];
             return order === "asc" ? diff : -diff;
         });
-    }, [data, vehicleType, order, orderBy]);
+    }, [data, wstLive.data, vehicleType, order, orderBy]);
 
     const sortBy = (key: SortKey) => {
         if (orderBy !== key) {
@@ -119,6 +133,16 @@ export default function DelaysRankingPage() {
                                 t("allCitiesDelays.descriptionPart4"),
                             ]}
                         />
+                        {wstLive.error && (
+                            <Alert severity="warning" sx={{ mt: 1 }}>
+                                {t("delays.wstDataUnavailable")}
+                            </Alert>
+                        )}
+                        {(wstLive.data?.failedCount ?? 0) > 0 && (
+                            <Alert severity="warning" sx={{ mt: 1 }}>
+                                {t("delays.wstDataPartial")}
+                            </Alert>
+                        )}
                         <Divider sx={{ my: 2 }} />
                         {availableTypes.length > 1 && <TypeTabs value={vehicleType} types={availableTypes} onChange={setVehicleType} />}
                         <Box sx={{ my: 3 }}>
@@ -183,7 +207,7 @@ export default function DelaysRankingPage() {
                                                 >
                                                     <TableCell>{index + 1}.</TableCell>
                                                     <TableCell component="th" scope="row">
-                                                        <Link to={`/${row.cityKey}/opoznienia-autobusy-tramwaje`}>
+                                                        <Link to={row.href ?? `/${row.cityKey}/opoznienia-autobusy-tramwaje`}>
                                                             {row.name}
                                                         </Link>
                                                     </TableCell>

@@ -1,4 +1,4 @@
-import { Box, Button, Divider, Typography } from "@mui/material";
+import { Alert, Box, Button, Divider, Typography } from "@mui/material";
 import type { GridColDef } from "@mui/x-data-grid";
 import Grid from "@mui/material/Grid2";
 import { useMemo } from "react";
@@ -15,6 +15,7 @@ import {
     computeDelayStats,
     delayMinutesClass,
     fetchLiveVehicles,
+    fetchWstLiveVehicles,
     mapLinesUrl,
     mapVehicleUrl,
     sortTypes,
@@ -261,13 +262,18 @@ export default function DelaysPage() {
     const { t } = useTranslation();
     const [params, setParams] = useSearchParams();
     const { data, error, loading } = useApi((signal) => fetchLiveVehicles(city, signal), [city], 15_000);
+    const wstLive = useApi(city === "krakow" ? fetchWstLiveVehicles : null, [city], 30_000);
     const cityName = cityInfo?.name ?? city;
     const agencyName = cityInfo?.agencies?.default?.name ?? cityName;
 
-    const types = useMemo(() => sortTypes((data?.vehicles ?? []).map((vehicle) => vehicle.type)), [data]);
+    const allVehicles = useMemo(
+        () => [...(data?.vehicles ?? []), ...(city === "krakow" ? (wstLive.data?.vehicles ?? []) : [])],
+        [data, city, wstLive.data],
+    );
+    const types = useMemo(() => sortTypes(allVehicles.map((vehicle) => vehicle.type)), [allVehicles]);
     const requested = params.get("rodzaj");
     const selectedType: number | "total" = types.find((type) => tabKey(type) === requested) ?? "total";
-    const vehicles = useMemo(() => (data?.vehicles ?? []).filter((vehicle) => selectedType === "total" || vehicle.type === selectedType), [data, selectedType]);
+    const vehicles = useMemo(() => allVehicles.filter((vehicle) => selectedType === "total" || vehicle.type === selectedType), [allVehicles, selectedType]);
     const stats = useMemo(() => computeDelayStats(vehicles, city), [vehicles, city]);
     const updated = data ? formatDateTime(data.updatedAt, true) : "";
     const groupName = selectedType === "total" ? t("delays.publicTransportVehicles") : typePlural(selectedType);
@@ -290,24 +296,36 @@ export default function DelaysPage() {
     );
 
     const pageTitle = `${agencyName} - ${t("delays.pageTitle")} ${typesLabel}`;
+    const wstStatus =
+        city !== "krakow" ? null : wstLive.error ? (
+            <Alert severity="warning" sx={{ my: 1 }}>
+                {t("delays.wstDataUnavailable")}
+            </Alert>
+        ) : (wstLive.data?.failedCount ?? 0) > 0 ? (
+            <Alert severity="warning" sx={{ my: 1 }}>
+                {t("delays.wstDataPartial")}
+            </Alert>
+        ) : null;
     return (
         <>
             <PageHeader title={pageTitle} />
             <PageTemplate title={pageTitle} padding>
-                {loading && !data ? (
+                {loading && !data && !wstLive.data ? (
                     <Typography sx={{ mt: 3 }} variant="h5" gutterBottom>
                         {t("global.loading")}...
                     </Typography>
-                ) : error && !data ? (
+                ) : error && !data && !wstLive.data ? (
                     <>
                         {description}
+                        {wstStatus}
                         <Typography sx={{ mt: 3 }} variant="h5" gutterBottom>
                             {isMissingEndpoint(error) ? t("global.noData") : t("global.loadFailed")}
                         </Typography>
                     </>
-                ) : !data || data.vehicles.length === 0 ? (
+                ) : allVehicles.length === 0 ? (
                     <>
                         {description}
+                        {wstStatus}
                         <Typography sx={{ mt: 3 }} variant="h5" gutterBottom>
                             {t("delays.noData")}
                         </Typography>
@@ -315,6 +333,7 @@ export default function DelaysPage() {
                 ) : (
                     <Box sx={{ mt: 2, pb: "80px" }}>
                         {description}
+                        {wstStatus}
                         <Divider sx={{ my: 2 }} />
                         {types.length > 1 && (
                             <TypeTabs
@@ -357,6 +376,11 @@ export default function DelaysPage() {
                                         <Typography variant="caption" gutterBottom>
                                             {t("global.updated")}: {updated}
                                         </Typography>
+                                        {city === "krakow" && wstLive.data && (
+                                            <Typography variant="caption" gutterBottom>
+                                                WST: {formatDateTime(wstLive.data.updatedAt, true)}
+                                            </Typography>
+                                        )}
                                     </Box>
                                     <StatsTiles city={city} stats={stats} />
                                 </Box>

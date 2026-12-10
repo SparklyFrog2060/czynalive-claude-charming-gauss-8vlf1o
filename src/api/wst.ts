@@ -4,6 +4,7 @@ import {
     ERouteTuple,
     EStopDepartureTuple,
     EStopTuple,
+    ETripTuple,
     EVehiclePosition,
     RouteType,
     StopDepartureStatus,
@@ -214,7 +215,16 @@ export const loadWstTripExecution = async (executionId: string, signal?: AbortSi
     const position: VehiclePositionDetailed | null = payload.vehicle && Number.isFinite(payload.vehicle.lat) && Number.isFinite(payload.vehicle.lon)
         ? [wstExecutionVehicleId(executionId), "krakow", route, brigade, [payload.vehicle.lon, payload.vehicle.lat], null, fetchedAtMs, executionId, times.length > 1 ? sequence / (times.length - 1) : 0]
         : null;
-    return { trip, itinerary, position, stops: stopTimes, sequence, canceled: !!payload.canceled?.length };
+    return {
+        trip,
+        itinerary,
+        position,
+        stops: stopTimes,
+        sequence,
+        canceled: !!payload.canceled?.length,
+        active: (payload.vehicle_trip_index ?? -1) >= 0,
+        timestamp: fetchedAtMs,
+    };
 };
 
 // KP's multi-stop board honours only the first 6 places per request, so batches
@@ -325,6 +335,61 @@ const wstExecutionCandidates = async (feed: WstFeed, signal?: AbortSignal, trips
         }
     }
     return [...executions];
+};
+
+export type WstDelayVehicle = {
+    id: string;
+    vehicleNo: string;
+    type: RouteType.Bus;
+    route: RouteTuple;
+    brigade: string;
+    headsign: string;
+    delay: number | null;
+    state: "onTrip";
+    stop: string;
+    tripId: string;
+    timestamp: number;
+};
+
+export const loadWstDelayVehicles = async (signal?: AbortSignal): Promise<{ updatedAt: number; vehicles: WstDelayVehicle[]; failedCount: number }> => {
+    const feed = await loadFeed();
+    const candidates = (await wstExecutionCandidates(feed, signal)).slice(0, 40);
+    const results = await Promise.allSettled(candidates.map((executionId) => loadWstTripExecution(executionId, signal)));
+    const vehicles = new Map<string, WstDelayVehicle>();
+    let failedCount = 0;
+
+    for (const result of results) {
+        if (result.status === "rejected") {
+            failedCount++;
+            continue;
+        }
+        const details = result.value;
+        if (!details.active || details.canceled || !details.position) continue;
+
+        const [, delayMs, status] = details.stops[details.sequence]?.[1] ?? [];
+        const delay = status === StopDepartureStatus.OnTrip && typeof delayMs === "number" ? Math.trunc(delayMs / 1000) : null;
+        const trip = details.trip;
+        const route = trip[ETripTuple.route];
+        const brigade = trip[ETripTuple.brigade];
+        const key = `${route[ERouteTuple.routeId]}/${brigade || trip[ETripTuple.tripId]}`;
+        const vehicle: WstDelayVehicle = {
+            id: details.position[EVehiclePosition.id],
+            vehicleNo: "—",
+            type: RouteType.Bus,
+            route,
+            brigade,
+            headsign: trip[ETripTuple.headsign],
+            delay,
+            state: "onTrip",
+            stop: details.itinerary[0][details.sequence]?.[0][EStopTuple.stopName] ?? "",
+            tripId: trip[ETripTuple.tripId],
+            timestamp: details.timestamp,
+        };
+        const previous = vehicles.get(key);
+        if (!previous || (previous.delay === null && vehicle.delay !== null)) vehicles.set(key, vehicle);
+    }
+
+    return { updatedAt: Date.now(), vehicles: [...vehicles.values()], failedCount };
 };
 
 // Resolves a stable "line/brigade" favourite back to the bus's current course.

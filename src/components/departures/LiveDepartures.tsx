@@ -20,6 +20,7 @@ type Props = {
 };
 
 const MAX_LIMIT = 100;
+const STALE_AFTER_MS = 60_000;
 
 export const LiveDepartures = ({ city, stopId, limit: initialLimit = 10, compact, routes, showMore = true, onSelect, mapCity }: Props) => {
     const { t } = useTranslation();
@@ -28,9 +29,23 @@ export const LiveDepartures = ({ city, stopId, limit: initialLimit = 10, compact
     const [loadingMore, setLoadingMore] = useState(false);
     const now = useNow();
     const [active, setActive] = useState<number | null>(null);
-    const { departures, error } = useStopDepartures(city, stopId, { limit, routes });
+    const { departures, error, updatedAt } = useStopDepartures(city, stopId, { limit, routes });
     const provided = useContext(VehicleExtrasContext);
     const ownExtras = useDepartureVehicles(city, provided === null);
+    const refreshStatus = updatedAt ? (
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, px: 0.5, pb: 0.5 }}>
+            <Typography variant="caption" color="text.secondary">
+                {t("stopDetails.lastUpdated", {
+                    time: new Date(updatedAt).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+                })}
+            </Typography>
+            {now - updatedAt > STALE_AFTER_MS && (
+                <Typography variant="caption" color="warning.main">
+                    {t("stopDetails.dataMayBeStale")}
+                </Typography>
+            )}
+        </Box>
+    ) : null;
 
     useEffect(() => setLimit(initialLimit), [city, stopId, initialLimit]);
     useEffect(() => setLoadingMore(false), [departures]);
@@ -56,6 +71,7 @@ export const LiveDepartures = ({ city, stopId, limit: initialLimit = 10, compact
     if (departures.length === 0) {
         return (
             <Box sx={{ m: 2 }}>
+                {refreshStatus}
                 <Typography variant="body1">{t("stopDetails.noSchedulesInfo")}</Typography>
             </Box>
         );
@@ -64,6 +80,7 @@ export const LiveDepartures = ({ city, stopId, limit: initialLimit = 10, compact
     return (
         <VehicleExtrasContext.Provider value={provided ?? ownExtras}>
             <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+                {refreshStatus}
                 {departures.map((departure, index) => (
                     <DepartureRow
                         key={`${departure[EStopDepartureTuple.trip][ETripTuple.tripId]}-${departure[EStopDepartureTuple.departure][EDeparture.scheduledDeparture]}`}
