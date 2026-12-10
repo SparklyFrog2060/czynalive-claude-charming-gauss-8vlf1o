@@ -1,4 +1,4 @@
-import { Box, Divider, Tab, Tabs, Typography } from "@mui/material";
+import { Alert, Box, Divider, Tab, Tabs, Typography } from "@mui/material";
 import { useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -7,7 +7,7 @@ import { useApi } from "@/api/useApi";
 import { isMissingEndpoint } from "@/components/alerts/api";
 import { typeIcons } from "@/components/departures/VehicleTypeIcon";
 import { PageHeader, PageTemplate } from "@/components/PageHeader";
-import { fetchLiveVehicles, sortTypes } from "@/components/stats/api";
+import { fetchLiveVehicles, fetchWstLiveVehicles, sortTypes } from "@/components/stats/api";
 import { typePlural } from "@/components/stats/common";
 import { groupByRoute, RoutesVehiclesGrid } from "@/components/stats/RoutesVehiclesGrid";
 import { vehicleType } from "@/lib/transit";
@@ -20,10 +20,15 @@ export default function StatsPage() {
     const cityName = cityInfo?.name ?? city;
 
     const live = useApi((signal) => fetchLiveVehicles(city, signal), [city], 20_000);
+    const wstLive = useApi(city === "krakow" ? fetchWstLiveVehicles : null, [city], 30_000);
     const selectedByType = useRef(new Map<number, Set<string>>());
     const [, forceRender] = useState(0);
 
-    const grouped = useMemo(() => groupByRoute(live.data?.vehicles ?? []), [live.data]);
+    const allVehicles = useMemo(
+        () => [...(live.data?.vehicles ?? []), ...(city === "krakow" ? (wstLive.data?.vehicles ?? []) : [])],
+        [live.data, city, wstLive.data],
+    );
+    const grouped = useMemo(() => groupByRoute(allVehicles), [allVehicles]);
     const typeStats = useMemo(() => {
         const types = sortTypes(grouped.map((route) => route.type));
         return types.map((type) => {
@@ -41,6 +46,17 @@ export default function StatsPage() {
     const selected = current ? (selectedByType.current.get(current.type) ?? new Set(current.routes.map((route) => route.key))) : new Set<string>();
 
 
+    const wstStatus =
+        city !== "krakow" ? null : wstLive.error ? (
+            <Alert severity="warning" sx={{ my: 1 }}>
+                {t("delays.wstDataUnavailable")}
+            </Alert>
+        ) : (wstLive.data?.failedCount ?? 0) > 0 ? (
+            <Alert severity="warning" sx={{ my: 1 }}>
+                {t("delays.wstDataPartial")}
+            </Alert>
+        ) : null;
+
     return (
         <>
             <PageHeader documentTitle={`${t("stats.pageTitle")} - ${cityName}`} />
@@ -56,9 +72,10 @@ export default function StatsPage() {
                     <Typography variant="h4" gutterBottom sx={{ mt: 3 }}>
                         {t("stats.vehiclesOnRoutes")}
                     </Typography>
-                    {live.error && !live.data ? (
+                    {wstStatus}
+                    {live.error && !live.data && !wstLive.data ? (
                         <Typography variant="body1">{isMissingEndpoint(live.error) ? t("global.noData") : t("global.error")}</Typography>
-                    ) : live.loading && !live.data ? (
+                    ) : (live.loading || wstLive.loading) && !live.data && !wstLive.data ? (
                         <Typography variant="body1">{t("global.loading")}...</Typography>
                     ) : typeStats.length === 0 || !current ? (
                         <Typography variant="body1">{t("global.noData")}</Typography>

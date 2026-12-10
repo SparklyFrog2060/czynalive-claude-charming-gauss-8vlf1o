@@ -3,6 +3,7 @@ import "dayjs/locale/pl";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { ApiError, cityGet } from "@/api/client";
 import type { RouteTuple, StopTuple } from "@/api/types";
+import { loadWstAlerts, loadWstCancelledTrips } from "@/api/wst";
 
 dayjs.extend(relativeTime);
 dayjs.locale("pl");
@@ -47,10 +48,45 @@ export type CancelledTrip = {
 
 export type CancelledTripsResponse = { date: string; updatedAt: number; trips: CancelledTrip[] };
 
-export const fetchCityAlerts = (city: string, signal: AbortSignal) => cityGet<CityAlertsResponse>(city, "/cnc/alerts", undefined, signal);
+export const fetchCityAlerts = async (city: string, signal: AbortSignal): Promise<CityAlertsResponse> => {
+    if (city !== "krakow") return cityGet<CityAlertsResponse>(city, "/cnc/alerts", undefined, signal);
+    const [apiResult, wstResult] = await Promise.allSettled([
+        cityGet<CityAlertsResponse>(city, "/cnc/alerts", undefined, signal),
+        loadWstAlerts(signal),
+    ]);
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+    const apiData = apiResult.status === "fulfilled" ? apiResult.value : null;
+    const wstData = wstResult.status === "fulfilled" ? wstResult.value : null;
+    if (!apiData && !wstData) {
+        if (apiResult.status === "rejected") throw apiResult.reason;
+        throw new Error("ALERTS_FAILED");
+    }
+    return {
+        updatedAt: Math.max(apiData?.updatedAt ?? 0, wstData?.updatedAt ?? 0),
+        alerts: [...(apiData?.alerts ?? []), ...(wstData?.alerts ?? [])],
+    };
+};
 
-export const fetchCancelledTrips = (city: string, signal: AbortSignal) =>
-    cityGet<CancelledTripsResponse>(city, "/cnc/cancelled", undefined, signal);
+export const fetchCancelledTrips = async (city: string, signal: AbortSignal): Promise<CancelledTripsResponse> => {
+    if (city !== "krakow") return cityGet<CancelledTripsResponse>(city, "/cnc/cancelled", undefined, signal);
+    const [apiResult, wstResult] = await Promise.allSettled([
+        cityGet<CancelledTripsResponse>(city, "/cnc/cancelled", undefined, signal),
+        loadWstCancelledTrips(signal),
+    ]);
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+    const apiData = apiResult.status === "fulfilled" ? apiResult.value : null;
+    const wstData = wstResult.status === "fulfilled" ? wstResult.value : null;
+    if (!apiData && !wstData) {
+        if (apiResult.status === "rejected") throw apiResult.reason;
+        throw new Error("CANCELLED_FAILED");
+    }
+    const fallbackDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date(wstData?.updatedAt ?? Date.now()));
+    return {
+        date: apiData?.date ?? fallbackDate,
+        updatedAt: Math.max(apiData?.updatedAt ?? 0, wstData?.updatedAt ?? 0),
+        trips: [...(apiData?.trips ?? []), ...(wstData?.trips ?? [])],
+    };
+};
 
 // The cnc endpoints exist only on a backend with cnc-joke.ts deployed.
 export const isMissingEndpoint = (error: unknown) => error instanceof ApiError && (error.status === 404 || error.status === 405);

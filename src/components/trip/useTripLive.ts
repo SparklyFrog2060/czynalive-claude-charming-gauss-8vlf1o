@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { StopDepartureStatus, type AlertTuple, type ItineraryStop, type ItineraryTuple, type TripStopTime, type TripTuple, type VehiclePosition, type VehiclePositionDetailed } from "@/api/types";
+import { ERouteTuple, ETripTuple, StopDepartureStatus, type AlertTuple, type ItineraryStop, type ItineraryTuple, type TripStopTime, type TripTuple, type VehiclePosition, type VehiclePositionDetailed } from "@/api/types";
 import { openSse } from "@/components/map/sse";
-import { loadWstTrip, loadWstTripExecution, resolveWstBlockExecution, wstBlockFromVehicleId, wstExecutionIdFromVehicleId } from "@/api/wst";
+import { loadWstAlerts, loadWstTrip, loadWstTripExecution, resolveWstBlockExecution, wstBlockFromVehicleId, wstExecutionIdFromVehicleId } from "@/api/wst";
 import { loadMalBusTrip } from "@/api/malbus";
 
 export type TripLiveState = {
@@ -12,6 +12,7 @@ export type TripLiveState = {
     stops?: TripStopTime[];
     sequence?: number;
     alerts: AlertTuple[];
+    wstAttributes?: string[];
     fatal?: string;
     connectionError: boolean;
 };
@@ -33,8 +34,8 @@ export const useTripLive = (kind: "vehicle" | "trip", city: string, id: string |
         // Local Wieliczka scheduled trip (`?kurs=WST_<gtfs trip id>`): no live feed.
         if (kind === "trip" && id.startsWith("WST_")) {
             let cancelled = false;
-            loadWstTrip(id.slice(4))
-                .then((details) => {
+            Promise.all([loadWstTrip(id.slice(4)), loadWstAlerts().catch(() => null)])
+                .then(([details, wstAlerts]) => {
                     if (cancelled) return;
                     const itinerary: ItineraryTuple = [
                         details.stops.map(([stop, alight, distance, platform, headsign]): ItineraryStop => [stop, alight, distance, platform, headsign]),
@@ -45,7 +46,11 @@ export const useTripLive = (kind: "vehicle" | "trip", city: string, id: string |
                         [departure, 0, StopDepartureStatus.Scheduled],
                     ]);
                     const trip: TripTuple = [id, "krakow", details.route, details.headsign, "", "", []];
-                    setState({ city: "krakow", trip, itinerary, position: null, stops, sequence: 0, alerts: [], connectionError: false });
+                    const routeId = details.route[ERouteTuple.routeId];
+                    const alerts: AlertTuple[] = (wstAlerts?.alerts ?? [])
+                        .filter((alert) => alert.routes.some((entry) => entry[ERouteTuple.routeId] === routeId))
+                        .map((alert) => [alert.title, alert.description, alert.url, alert.publishedAt, alert.activeFrom, alert.activeUntil, alert.language, alert.detected]);
+                    setState({ city: "krakow", trip, itinerary, position: null, stops, sequence: 0, alerts, connectionError: false });
                 })
                 .catch(() => {
                     if (!cancelled) setState((prev) => ({ ...prev, city: "krakow", fatal: "TRIP_NOT_FOUND" }));
@@ -91,8 +96,15 @@ export const useTripLive = (kind: "vehicle" | "trip", city: string, id: string |
                     // A favourite stores the stable line/brigade; resolve it to the current course.
                     const executionId = wstExecutionId ?? (await resolveWstBlockExecution(wstBlock!.line, wstBlock!.brigade, controller.signal));
                     if (!executionId) throw new Error("WST_BLOCK_NOT_FOUND");
-                    const data = await loadWstTripExecution(executionId, controller.signal);
+                    const [data, wstAlerts] = await Promise.all([
+                        loadWstTripExecution(executionId, controller.signal, true),
+                        loadWstAlerts(controller.signal).catch(() => null),
+                    ]);
                     if (cancelled) return;
+                    const routeId = data.trip[ETripTuple.route][ERouteTuple.routeId];
+                    const alerts: AlertTuple[] = (wstAlerts?.alerts ?? [])
+                        .filter((alert) => alert.routes.some((entry) => entry[ERouteTuple.routeId] === routeId))
+                        .map((alert) => [alert.title, alert.description, alert.url, alert.publishedAt, alert.activeFrom, alert.activeUntil, alert.language, alert.detected]);
                     setState({
                         city: "krakow",
                         trip: data.trip,
@@ -100,7 +112,8 @@ export const useTripLive = (kind: "vehicle" | "trip", city: string, id: string |
                         position: data.position,
                         stops: data.stops,
                         sequence: data.sequence,
-                        alerts: [],
+                        alerts,
+                        wstAttributes: data.attributes,
                         fatal: data.canceled ? "TRIP_CANCELLED" : undefined,
                         connectionError: false,
                     });

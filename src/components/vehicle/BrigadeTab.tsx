@@ -12,13 +12,16 @@ import { useBrigadeLive } from "@/components/brigades/useBrigadeLive";
 import { Loading } from "@/components/Loading";
 import { todayDateIndex } from "@/lib/transit";
 
-type Props = { city: string; routeId: string; brigade: string; currentTripId?: string; vehicleId?: string; delay?: number | null; onTripClick: (tripId: string) => void };
+type Props = { city: string; routeId: string; brigade: string; currentTripId?: string; vehicleId?: string; seedExecutionId?: string; delay?: number | null; onTripClick: (tripId: string) => void };
 
 // "Rozkład brygadowy" tab of the vehicle drawer: links to the duty pages and today's duty timeline.
-export const BrigadeTab = ({ city, routeId, brigade, currentTripId, vehicleId, delay = null }: Props) => {
+export const BrigadeTab = ({ city, routeId, brigade, currentTripId, vehicleId, seedExecutionId, delay = null }: Props) => {
     const { t } = useTranslation();
-    const date = todayDateIndex();
-    const trips = useApi((signal) => (brigade ? fetchBrigadeTrips(city, routeId, brigade, date, signal) : Promise.resolve([])), [city, routeId, brigade, date]);
+    const date = todayDateIndex("Europe/Warsaw");
+    const trips = useApi(
+        (signal) => (brigade ? fetchBrigadeTrips(city, routeId, brigade, date, signal, seedExecutionId) : Promise.resolve([])),
+        [city, routeId, brigade, date, seedExecutionId],
+    );
     const all = trips.data ?? [];
     const lineName = all.find((trip) => trip[ETripTuple.route][ERouteTuple.routeId] === routeId)?.[ETripTuple.route][ERouteTuple.routeName];
     const own = useMemo(() => all.filter((trip) => !lineName || trip[ETripTuple.route][ERouteTuple.routeName] === lineName), [trips.data, lineName]);

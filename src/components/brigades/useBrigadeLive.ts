@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiUrl, cityGet } from "@/api/client";
 import { EVehiclePosition, StopDepartureStatus, type TripStopTime, type VehiclePosition, type VehiclePositionDetailed } from "@/api/types";
+import { isWstRoute, loadWstBrigadeLive } from "@/api/wst";
 import type { LiveBrigadeRow } from "./data";
 
 export type LiveVehicle = { vehicleId: string; tripId: string | null; delay: number | null };
@@ -22,6 +23,28 @@ export const useBrigadeLive = (city: string, routeId: string, brigade: string, t
         setVehicles([]);
         if (!enabled) return;
         let cancelled = false;
+
+        if (isWstRoute(routeId)) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            let controller: AbortController | undefined;
+            const pollWst = async () => {
+                controller = new AbortController();
+                try {
+                    const live = await loadWstBrigadeLive(routeId, brigade, controller.signal);
+                    if (!cancelled) setVehicles(live);
+                } catch {
+                } finally {
+                    if (!cancelled) timer = setTimeout(pollWst, POLL_MS);
+                }
+            };
+            void pollWst();
+            return () => {
+                cancelled = true;
+                clearTimeout(timer);
+                controller?.abort();
+            };
+        }
+
         const streams = new Map<string, EventSource>();
         const streamed = new Map<string, LiveVehicle>();
         let timer: ReturnType<typeof setTimeout> | undefined;

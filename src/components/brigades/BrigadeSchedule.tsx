@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import { cityGet } from "@/api/client";
 import { EItineraryStop, ERouteTuple, EStopTuple, ETripTuple, type ItineraryStop, type TripTuple, type TripTupleDetailed } from "@/api/types";
 import { useApi } from "@/api/useApi";
+import { formatWstVehicleLabel, loadWstTrip } from "@/api/wst";
 import { RouteChip } from "@/components/departures/RouteChip";
 import { vehicleTypeName } from "@/components/departures/VehicleTypeIcon";
 import { delayClass, formatDelayShort, formatTime, parseVehicleId } from "@/lib/transit";
@@ -34,10 +35,11 @@ export const DelayChip = ({ delay }: { delay: number | null }) => {
 
 export const VehicleLink = ({ city, vehicle, translationKey, route }: { city: string; vehicle: LiveVehicle; translationKey: string; route?: ReactNode }) => {
     const { t } = useTranslation();
+    const label = formatWstVehicleLabel(vehicle.vehicleId) ?? parseVehicleId(vehicle.vehicleId).number;
     return (
         <>
             <Typography variant="caption" sx={{ textAlign: "center", fontWeight: 500 }}>
-                <Link to={`/${city}?pojazd=${encodeURIComponent(vehicle.vehicleId)}`}>{t(translationKey, { vehicle_id: parseVehicleId(vehicle.vehicleId).number })}</Link>
+                <Link to={`/${city}?pojazd=${encodeURIComponent(vehicle.vehicleId)}`}>{t(translationKey, { vehicle_id: label })}</Link>
             </Typography>
             <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                 {route}
@@ -162,7 +164,16 @@ const ExpandButton = ({ expanded, loading, noStops, error, showLoading, onExpand
 const TripElement = ({ city, trip, timeZone, multi, showBrigadeOnChip }: { city: string; trip: TripTupleDetailed; timeZone: string; multi: boolean; showBrigadeOnChip: boolean }) => {
     const { t } = useTranslation();
     const [expanded, setExpanded] = useState(false);
-    const details = useApi(expanded ? (signal) => cityGet<TripDetails>(trip[ETripTuple.city], `/trips/${encodeURIComponent(trip[ETripTuple.tripId])}`, undefined, signal) : null, [expanded, trip[ETripTuple.tripId]]);
+    const tripId = trip[ETripTuple.tripId];
+    const details = useApi(
+        expanded
+            ? (signal) =>
+                  tripId.startsWith("WST_")
+                      ? loadWstTrip(tripId, signal).then((res): TripDetails => ({ trip: trip.slice(0, 7) as TripTuple, stops: res.stops }))
+                      : cityGet<TripDetails>(trip[ETripTuple.city], `/trips/${encodeURIComponent(tripId)}`, undefined, signal)
+            : null,
+        [expanded, tripId],
+    );
     const stops = details.data?.stops ?? [];
     const noStops = !!details.data && stops.length === 0;
     const route = trip[ETripTuple.route];

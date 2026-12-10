@@ -94,7 +94,11 @@ export const VehicleGrid = ({ city, title, subtitle, vehicles, types, selectedTy
                 minWidth: 60,
                 maxWidth: 120,
                 sortComparator: naturalCompare,
-                renderCell: (params) => <Link to={mapVehicleUrl(city, params.row.id)}>{params.row.vehicleNo}</Link>,
+                renderCell: (params) => (
+                    <Link to={mapVehicleUrl(city, params.row.id)}>
+                        {params.row.vehicleNo === "—" && params.row.brigade ? `${params.row.route_id}/${params.row.brigade}` : params.row.vehicleNo}
+                    </Link>
+                ),
             },
             {
                 field: "trip_headsign",

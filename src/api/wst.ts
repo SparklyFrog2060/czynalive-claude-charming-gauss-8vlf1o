@@ -1,3 +1,5 @@
+import type { CityAlert, CancelledTrip } from "@/components/alerts/api";
+import type { CityBrigade, LiveBrigadeRow } from "@/components/brigades/data";
 import { encodePolyline6 } from "@/lib/transit";
 import {
     ALIGHT,
@@ -51,6 +53,10 @@ type KpDeparturesResponse = {
     deviations?: Record<string, KpDeviation>;
 };
 
+type KpDeparturesBatchResponse = {
+    departures?: (KpDeparturesResponse & { place_id?: string })[];
+};
+
 type KpTripExecutionResponse = {
     trip: {
         times: { stop_name: string; place_id: string; departure_time: string; index: number; platform?: string }[];
@@ -91,6 +97,66 @@ export const wstBlockFromVehicleId = (vehicleId: string): { line: string; brigad
     const rest = vehicleId.slice(WST_BLOCK_VEHICLE_PREFIX.length);
     const slash = rest.lastIndexOf("/");
     return slash > 0 ? { line: rest.slice(0, slash), brigade: rest.slice(slash + 1) } : null;
+};
+
+export const parseWstExecutionId = (executionId: string): { line: string; brigade: string; prefix: string; sequence: number; hasSequence: boolean } | null => {
+    const slash = executionId.indexOf("/");
+    if (slash <= 0) return null;
+    const line = executionId.slice(0, slash);
+    const afterSlash = executionId.slice(slash + 1);
+    const colon = afterSlash.indexOf(":");
+    const brigade = colon >= 0 ? afterSlash.slice(0, colon) : afterSlash;
+    if (!brigade) return null;
+    const seqMatch = /^(.*:)(\d+)$/.exec(executionId);
+    return {
+        line,
+        brigade,
+        prefix: seqMatch ? seqMatch[1] : `${executionId}:`,
+        sequence: seqMatch ? Number(seqMatch[2]) : 0,
+        hasSequence: !!seqMatch,
+    };
+};
+
+export const isWstVehicleId = (vehicleId: string) => !!wstExecutionIdFromVehicleId(vehicleId) || !!wstBlockFromVehicleId(vehicleId);
+
+export const formatWstVehicleLabel = (vehicleId: string): string | null => {
+    const block = wstBlockFromVehicleId(vehicleId);
+    if (block) return `${block.line}/${block.brigade}`;
+    const executionId = wstExecutionIdFromVehicleId(vehicleId);
+    if (!executionId) return null;
+    const parsed = parseWstExecutionId(executionId);
+    if (parsed) return `${parsed.line}/${parsed.brigade}`;
+    const slash = executionId.indexOf("/");
+    const colon = executionId.indexOf(":");
+    return slash > 0 && colon > slash ? executionId.slice(0, colon) : executionId;
+};
+
+const attributesByExecution = new Map<string, string[]>();
+const attributesByBlock = new Map<string, string[]>();
+
+const rememberWstRow = (row: KpDepartureRow) => {
+    if (!row.vehicle_attributes?.length) return;
+    if (row.trip_execution_id) {
+        attributesByExecution.set(row.trip_execution_id, row.vehicle_attributes);
+        const parsed = parseWstExecutionId(row.trip_execution_id);
+        if (parsed) attributesByBlock.set(`${parsed.line}/${parsed.brigade}`, row.vehicle_attributes);
+    }
+};
+
+export const getWstVehicleAttributes = (executionId?: string | null, line?: string, brigade?: string): string[] => {
+    if (executionId) {
+        const direct = attributesByExecution.get(executionId);
+        if (direct?.length) return direct;
+        const parsed = parseWstExecutionId(executionId);
+        if (parsed) {
+            const byParsed = attributesByBlock.get(`${parsed.line}/${parsed.brigade}`);
+            if (byParsed?.length) return byParsed;
+        }
+    }
+    if (line && brigade) {
+        return attributesByBlock.get(`${line}/${brigade}`) ?? [];
+    }
+    return [];
 };
 
 
@@ -143,6 +209,7 @@ const routeTupleForLine = (lineName: string, headsign: string, feed: WstFeed): R
 };
 
 const mapKpRow = (row: KpDepartureRow, stopId: string, serverRefSec: number, fetchedAtMs: number, feed: WstFeed, directions: Record<string, string>): StopDepartureTuple => {
+    rememberWstRow(row);
     const headsign = directions[String(row.direction_id)] ?? "";
     const route = routeTupleForLine(row.line_name, headsign, feed);
     // `trip_index` is this stop's 0-based position in the trip, so the next stop
@@ -173,7 +240,7 @@ const mapKpRow = (row: KpDepartureRow, stopId: string, serverRefSec: number, fet
     return [trip, null, departure];
 };
 
-export const loadWstTripExecution = async (executionId: string, signal?: AbortSignal) => {
+export const loadWstTripExecution = async (executionId: string, signal?: AbortSignal, includeAttributes = false) => {
     const encoded = btoa(executionId);
     const requestStartedAt = Date.now();
     const response = await fetch(`https://wieliczka.kiedyprzyjedzie.pl/api/trip_execution/${encodeURIComponent(encoded)}/9`, { signal });
@@ -197,6 +264,17 @@ export const loadWstTripExecution = async (executionId: string, signal?: AbortSi
     // already passed stops). Using the raw index shifted every prediction by the
     // number of passed stops (wrong clock time and wrong "heading to" stop).
     const nextIndex = Math.min(Math.max(payload.next_departure_index ?? payload.vehicle_trip_index ?? 0, 0), Math.max(0, times.length - 1));
+    let attributes = getWstVehicleAttributes(executionId, payload.trip.line.name, brigade);
+    if (includeAttributes && !attributes.length && times.length) {
+        const probeStop = times[nextIndex]?.place_id ?? times[0]?.place_id;
+        if (probeStop) {
+            const stopPayload = await fetch(`${WIELICZKA_DEPARTURES}/${encodeURIComponent(probeStop)}`, { signal })
+                .then((res) => (res.ok ? (res.json() as Promise<KpDeparturesResponse>) : null))
+                .catch(() => null);
+            for (const row of stopPayload?.rows ?? []) rememberWstRow(row);
+            attributes = getWstVehicleAttributes(executionId, payload.trip.line.name, brigade);
+        }
+    }
     const apiRefSec = Math.floor(apiRefMs / 1000);
     const stopTimes: TripStopTime[] = times.map((entry, index) => {
         const scheduled = timeMs(serviceDate, `${entry.departure_time}:00`);
@@ -221,6 +299,7 @@ export const loadWstTripExecution = async (executionId: string, signal?: AbortSi
         position,
         stops: stopTimes,
         sequence,
+        attributes,
         canceled: !!payload.canceled?.length,
         active: (payload.vehicle_trip_index ?? -1) >= 0,
         timestamp: fetchedAtMs,
@@ -242,16 +321,30 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 
 // The KP server occasionally answers a batch with 5xx; retry a couple of times so
 // a single flaky response does not drop a whole line of running buses.
-const fetchStopBatch = async (batch: string[], signal?: AbortSignal, attempt = 0): Promise<{ departures?: { rows?: KpDepartureRow[] }[] } | null> => {
+const fetchStopBatch = async (batch: string[], signal?: AbortSignal, attempt = 0): Promise<KpDeparturesBatchResponse | null> => {
     try {
         const response = await fetch(`${WIELICZKA_DEPARTURES}?places=${batch.join(",")}`, { signal });
         if (!response.ok) throw new Error(`WST_DEPARTURES_${response.status}`);
-        return (await response.json()) as { departures?: { rows?: KpDepartureRow[] }[] };
+        return (await response.json()) as KpDeparturesBatchResponse;
     } catch (error) {
         if (signal?.aborted || attempt >= 2) return null;
         await sleep(250 * (attempt + 1), signal);
         return fetchStopBatch(batch, signal, attempt + 1);
     }
+};
+
+const runLimited = async <T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>, signal?: AbortSignal): Promise<R[]> => {
+    const results: R[] = new Array(items.length);
+    let next = 0;
+    const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
+        while (next < items.length) {
+            if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+            const index = next++;
+            results[index] = await worker(items[index]);
+        }
+    });
+    await Promise.all(lanes);
+    return results;
 };
 
 // Lightweight GPS-only lookup used by the map to plot every WST bus on the road.
@@ -323,18 +416,123 @@ const wstDiscoveryStops = (feed: WstFeed, trips: TripRecord[]) => {
     return [...ids];
 };
 
-const wstExecutionCandidates = async (feed: WstFeed, signal?: AbortSignal, trips: TripRecord[] = feed.trips): Promise<string[]> => {
+type WstCancelledCandidate = {
+    executionId?: string;
+    tripId: string;
+    lineName: string;
+    headsign: string;
+    brigade: string;
+};
+
+type WstDeviationCandidate = {
+    key: string;
+    text: string;
+    stopIds: Set<string>;
+    lineNames: Set<string>;
+    timestamp: number;
+};
+
+type WstBoardSnapshot = {
+    updatedAt: number;
+    executions: string[];
+    cancelled: WstCancelledCandidate[];
+    deviations: WstDeviationCandidate[];
+    boardTrips: { executionId: string; line: string; brigade: string; tripId: string }[];
+};
+
+const BOARD_SNAPSHOT_TTL = 15_000;
+let boardSnapshotCache: { at: number; data: WstBoardSnapshot } | null = null;
+let boardSnapshotInFlight: Promise<WstBoardSnapshot> | null = null;
+
+const scanWstBoards = async (feed: WstFeed, trips: TripRecord[], signal?: AbortSignal): Promise<WstBoardSnapshot> => {
     const stops = wstDiscoveryStops(feed, trips);
     const batches: string[][] = [];
     for (let index = 0; index < stops.length; index += WST_STOP_BATCH) batches.push(stops.slice(index, index + WST_STOP_BATCH));
-    const pages = await Promise.all(batches.map((batch) => fetchStopBatch(batch, signal)));
+    const pages = await runLimited(batches, 6, (batch) => fetchStopBatch(batch, signal), signal);
     const executions = new Set<string>();
-    for (const page of pages) {
-        for (const place of page?.departures ?? []) {
-            for (const row of place.rows ?? []) if (row.trip_execution_id) executions.add(row.trip_execution_id);
-        }
+    const cancelledMap = new Map<string, WstCancelledCandidate>();
+    const deviationMap = new Map<string, WstDeviationCandidate>();
+    const boardTrips: WstBoardSnapshot["boardTrips"] = [];
+    let latestTimestamp = Date.now();
+
+    pages.forEach((page, batchIndex) => {
+        const batch = batches[batchIndex] ?? [];
+        (page?.departures ?? []).forEach((place, placeIndex) => {
+            const stopId = place.place_id ?? batch[placeIndex];
+            const placeLines = new Set<string>();
+            if (place.timestamp) latestTimestamp = Math.max(latestTimestamp, place.timestamp * 1000);
+            for (const row of place.rows ?? []) {
+                rememberWstRow(row);
+                if (row.line_name) placeLines.add(row.line_name);
+                if (row.trip_execution_id) {
+                    executions.add(row.trip_execution_id);
+                    const parsed = parseWstExecutionId(row.trip_execution_id);
+                    if (parsed && row.trip_id) boardTrips.push({ executionId: row.trip_execution_id, line: parsed.line, brigade: parsed.brigade, tripId: String(row.trip_id) });
+                }
+                if (row.canceled) {
+                    const key = row.trip_execution_id || String(row.trip_id);
+                    if (key && !cancelledMap.has(key)) {
+                        const headsign = place.directions?.[String(row.direction_id)] ?? "";
+                        const brigade = row.trip_execution_id?.split("/")[1]?.split(":")[0] ?? "";
+                        cancelledMap.set(key, {
+                            executionId: row.trip_execution_id,
+                            tripId: String(row.trip_id),
+                            lineName: row.line_name,
+                            headsign,
+                            brigade,
+                        });
+                    }
+                }
+            }
+            for (const [devId, entry] of Object.entries(place.deviations ?? {})) {
+                const text = (entry.title ?? entry.name ?? entry.message ?? entry.description ?? entry.text ?? "").trim();
+                if (!text) continue;
+                const key = `${devId}:${text}`;
+                const existing = deviationMap.get(key) ?? {
+                    key,
+                    text,
+                    stopIds: new Set<string>(),
+                    lineNames: new Set<string>(),
+                    timestamp: place.timestamp ? place.timestamp * 1000 : latestTimestamp,
+                };
+                if (stopId) existing.stopIds.add(stopId);
+                for (const line of placeLines) existing.lineNames.add(line);
+                deviationMap.set(key, existing);
+            }
+        });
+    });
+
+    return {
+        updatedAt: latestTimestamp,
+        executions: [...executions],
+        cancelled: [...cancelledMap.values()],
+        deviations: [...deviationMap.values()],
+        boardTrips,
+    };
+};
+
+const wstBoardSnapshot = async (feed: WstFeed, signal?: AbortSignal): Promise<WstBoardSnapshot> => {
+    if (boardSnapshotCache && Date.now() - boardSnapshotCache.at < BOARD_SNAPSHOT_TTL) {
+        return boardSnapshotCache.data;
     }
-    return [...executions];
+    if (!boardSnapshotInFlight) {
+        boardSnapshotInFlight = scanWstBoards(feed, feed.trips)
+            .then((data) => {
+                boardSnapshotCache = { at: Date.now(), data };
+                return data;
+            })
+            .finally(() => {
+                boardSnapshotInFlight = null;
+            });
+    }
+    const data = await boardSnapshotInFlight;
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    return data;
+};
+
+const wstExecutionCandidates = async (feed: WstFeed, signal?: AbortSignal, trips: TripRecord[] = feed.trips): Promise<string[]> => {
+    if (trips === feed.trips) return (await wstBoardSnapshot(feed, signal)).executions;
+    return (await scanWstBoards(feed, trips, signal)).executions;
 };
 
 export type WstDelayVehicle = {
@@ -353,13 +551,24 @@ export type WstDelayVehicle = {
 
 export const loadWstDelayVehicles = async (signal?: AbortSignal): Promise<{ updatedAt: number; vehicles: WstDelayVehicle[]; failedCount: number }> => {
     const feed = await loadFeed();
-    const candidates = (await wstExecutionCandidates(feed, signal)).slice(0, 40);
-    const results = await Promise.allSettled(candidates.map((executionId) => loadWstTripExecution(executionId, signal)));
+    const candidates = (await wstExecutionCandidates(feed, signal)).slice(0, 80);
+    const results = await runLimited(
+        candidates,
+        12,
+        async (executionId) => {
+            try {
+                return { ok: true as const, value: await loadWstTripExecution(executionId, signal) };
+            } catch (error) {
+                return { ok: false as const, error };
+            }
+        },
+        signal,
+    );
     const vehicles = new Map<string, WstDelayVehicle>();
     let failedCount = 0;
 
     for (const result of results) {
-        if (result.status === "rejected") {
+        if (!result.ok) {
             failedCount++;
             continue;
         }
@@ -413,9 +622,14 @@ export const resolveWstBlockExecution = async (line: string, brigade: string, si
 export const loadWstVehicles = async (signal?: AbortSignal): Promise<VehiclePosition[]> => {
     const feed = await loadFeed();
     const executions = await wstExecutionCandidates(feed, signal);
-    const loaded = (await Promise.all(executions.slice(0, 40).map((executionId) => loadWstVehicle(executionId, feed, signal).catch(() => null)))).filter(
-        (entry): entry is { position: VehiclePosition; active: boolean } => entry !== null,
-    );
+    const loaded = (
+        await runLimited(
+            executions.slice(0, 80),
+            12,
+            (executionId) => loadWstVehicle(executionId, feed, signal).catch(() => null),
+            signal,
+        )
+    ).filter((entry): entry is { position: VehiclePosition; active: boolean } => entry !== null);
     const active = loaded.filter((entry) => entry.active).map((entry) => entry.position);
     const used = new Set(active.map(coordKey));
     const upcoming: VehiclePosition[] = [];
@@ -706,9 +920,328 @@ export const loadWstStopTimetable = async (stopId: string, routeId: string, sign
     return { stop: [...stop, "", [route], []], timetable, legend: [] };
 };
 
-export const loadWstTrip = async (tripId: string, signal?: AbortSignal): Promise<WstTripDetails> => {
+const normalizeGtfsTime = (value: string) => (value.split(":").length === 2 ? `${value}:00` : value);
+const toRadians = (value: number) => (value * Math.PI) / 180;
+const pointDistanceMetres = (a: Point, b: Point) => {
+    const x = toRadians(b[0] - a[0]) * Math.cos(toRadians((a[1] + b[1]) / 2));
+    const y = toRadians(b[1] - a[1]);
+    return Math.sqrt(x * x + y * y) * 6371000;
+};
+
+const polylineDistanceMetres = (points: Point[]) => {
+    let total = 0;
+    for (let index = 1; index < points.length; index++) total += pointDistanceMetres(points[index - 1], points[index]);
+    return Math.round(total);
+};
+
+const simpleHash = (value: string) => {
+    let hash = 0;
+    for (let index = 0; index < value.length; index++) hash = ((hash << 5) - hash + value.charCodeAt(index)) | 0;
+    return Math.abs(hash).toString(36);
+};
+
+const classifyWstAlertKind = (text: string): "CHANGE" | "IMPEDIMENT" =>
+    /utrudn|awari|wypad|opóźn|opozn|zablok|wstrzym|odwoł|odwol/i.test(text) ? "IMPEDIMENT" : "CHANGE";
+
+export const loadWstAlerts = async (signal?: AbortSignal): Promise<{ updatedAt: number; alerts: CityAlert[] }> => {
     const feed = await loadFeed();
+    const snapshot = await wstBoardSnapshot(feed, signal);
+    const routeByName = new Map(feed.routes.map((route) => [route[ERouteTuple.routeName].toUpperCase(), route]));
+    const alerts: CityAlert[] = snapshot.deviations.map((entry) => {
+        const mentionedRoutes = feed.routes.filter((route) => {
+            const name = route[ERouteTuple.routeName].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            return new RegExp(`\\b${name}\\b`, "i").test(entry.text);
+        });
+        const stopRoutes = [...entry.lineNames].map((line) => routeByName.get(line.toUpperCase())).filter((route): route is RouteTuple => !!route);
+        const routes = mentionedRoutes.length ? mentionedRoutes : stopRoutes;
+        const stops = [...entry.stopIds]
+            .map((stopId) => stopOf(feed, stopId))
+            .filter((stop): stop is StopTuple => !!stop)
+            .slice(0, 15);
+        const firstLine = entry.text.split(/\r?\n/)[0].trim();
+        const title = firstLine.length > 90 ? `${firstLine.slice(0, 87)}...` : firstLine;
+        return {
+            id: `wst-${simpleHash(entry.key)}`,
+            kind: classifyWstAlertKind(entry.text),
+            title: `WST Wieliczka: ${title}`,
+            description: entry.text,
+            url: "https://wieliczka.kiedyprzyjedzie.pl",
+            publishedAt: entry.timestamp,
+            activeFrom: entry.timestamp,
+            activeUntil: null,
+            language: "pl",
+            detected: false,
+            routes,
+            stops,
+            agencies: ["WST"],
+            trips: 0,
+        };
+    });
+    return { updatedAt: snapshot.updatedAt, alerts };
+};
+
+export const loadWstCancelledTrips = async (signal?: AbortSignal): Promise<{ updatedAt: number; trips: CancelledTrip[] }> => {
+    const feed = await loadFeed();
+    const snapshot = await wstBoardSnapshot(feed, signal);
+    const serviceDate = warsawDate(snapshot.updatedAt);
+    const trips = (
+        await runLimited(
+            snapshot.cancelled,
+            8,
+            async (candidate): Promise<CancelledTrip | null> => {
+                const gtfsTrip = feed.trips.find((entry) => entry.trip_id === candidate.tripId);
+                const gtfsRows = gtfsTrip ? tripTimes(feed, gtfsTrip.trip_id) : [];
+                if (gtfsTrip && gtfsRows.length >= 2) {
+                    const first = gtfsRows[0];
+                    const last = gtfsRows[gtfsRows.length - 1];
+                    const route = routeOf(feed, gtfsTrip.route_id) ?? routeTupleForLine(candidate.lineName, candidate.headsign || gtfsTrip.trip_headsign, feed);
+                    return {
+                        tripId: `WST_${gtfsTrip.trip_id}`,
+                        route,
+                        brigade: candidate.brigade,
+                        headsign: candidate.headsign || gtfsTrip.trip_headsign,
+                        startTime: timeMs(serviceDate, first.departure_time),
+                        endTime: timeMs(serviceDate, last.departure_time),
+                        startStop: stopOf(feed, first.stop_id)?.[EStopTuple.stopName] ?? "",
+                        endStop: stopOf(feed, last.stop_id)?.[EStopTuple.stopName] ?? "",
+                        partial: false,
+                    };
+                }
+                if (!candidate.executionId) return null;
+                const exec = await fetchTripExecution(candidate.executionId, signal).catch(() => null);
+                const times = [...(exec?.payload.trip?.times ?? [])].sort((a, b) => a.index - b.index);
+                if (times.length < 2) return null;
+                const route = routeTupleForLine(exec!.payload.trip.line.name || candidate.lineName, exec!.payload.trip.direction || candidate.headsign, feed);
+                return {
+                    tripId: `WST_EXEC_${candidate.executionId}`,
+                    route,
+                    brigade: candidate.brigade,
+                    headsign: exec!.payload.trip.direction || candidate.headsign,
+                    startTime: timeMs(serviceDate, `${times[0].departure_time}:00`),
+                    endTime: timeMs(serviceDate, `${times[times.length - 1].departure_time}:00`),
+                    startStop: times[0].stop_name,
+                    endStop: times[times.length - 1].stop_name,
+                    partial: false,
+                };
+            },
+            signal,
+        )
+    ).filter((entry): entry is CancelledTrip => entry !== null);
+    return { updatedAt: snapshot.updatedAt, trips };
+};
+
+const WST_BRIGADE_TRIPS_TTL = 60_000;
+const brigadeTripsCache = new Map<string, { at: number; trips: TripTupleDetailed[] }>();
+
+const executionToTripTupleDetailed = (executionId: string, payload: KpTripExecutionResponse, serviceDate: string, feed: WstFeed): TripTupleDetailed | null => {
+    const times = [...(payload.trip?.times ?? [])].sort((a, b) => a.index - b.index);
+    if (times.length < 2) return null;
+    const lineName = payload.trip.line.name;
+    const brigade = executionId.split("/")[1]?.split(":")[0] ?? "";
+    const route = routeTupleForLine(lineName, payload.trip.direction, feed);
+    const start = timeMs(serviceDate, normalizeGtfsTime(times[0].departure_time));
+    const end = timeMs(serviceDate, normalizeGtfsTime(times[times.length - 1].departure_time));
+    const shape = executionShape(feed, lineName, times);
+    const stopPoints = times.map((entry) => stopOf(feed, entry.place_id)?.[EStopTuple.location]).filter((point): point is Point => !!point);
+    const totalDistance = shape.length >= 2 ? polylineDistanceMetres(shape) : polylineDistanceMetres(stopPoints);
+    return [
+        `WST_EXEC_${executionId}`,
+        "krakow",
+        route,
+        payload.trip.direction,
+        brigade,
+        "",
+        [],
+        [times[0].stop_name, start],
+        [times[times.length - 1].stop_name, end],
+        totalDistance,
+        [],
+    ];
+};
+
+export const loadWstBrigadeTrips = async (routeId: string, brigade: string, signal?: AbortSignal, seedExecutionId?: string): Promise<TripTupleDetailed[]> => {
+    const feed = await loadFeed();
+    const rawRoute = routeIdOf(routeId);
+    const line = routeOf(feed, rawRoute)?.[ERouteTuple.routeName] ?? rawRoute;
+    const cacheKey = `${line}/${brigade}`;
+    const cached = brigadeTripsCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < WST_BRIGADE_TRIPS_TTL) return cached.trips;
+
+    let candidates = seedExecutionId ? [seedExecutionId] : [];
+    if (!candidates.length) {
+        const lineTrips = feed.trips.filter((trip) => routeOf(feed, trip.route_id)?.[ERouteTuple.routeName] === line);
+        candidates = (await wstExecutionCandidates(feed, signal, lineTrips.length ? lineTrips : feed.trips)).filter((id) =>
+            id.startsWith(`${line}/${brigade}:`),
+        );
+    }
+    if (!candidates.length) return [];
+
+    const parsedSeeds = candidates
+        .map((id) => ({ id, parsed: parseWstExecutionId(id) }))
+        .filter((entry): entry is { id: string; parsed: NonNullable<ReturnType<typeof parseWstExecutionId>> } => !!entry.parsed);
+
+    const fetched = new Map<string, { payload: KpTripExecutionResponse; apiRefMs: number }>();
+
+    if (!parsedSeeds.length || !parsedSeeds.some((entry) => entry.parsed.hasSequence)) {
+        await runLimited(
+            candidates,
+            4,
+            async (id) => {
+                const res = await fetchTripExecution(id, signal).catch(() => null);
+                if (res?.payload?.trip?.times?.length) fetched.set(id, res);
+            },
+            signal,
+        );
+    } else {
+        const base = parsedSeeds.find((entry) => entry.parsed.hasSequence)!;
+        const prefix = base.parsed.prefix;
+        const seqs = parsedSeeds.filter((entry) => entry.id.startsWith(prefix) && entry.parsed.hasSequence).map((entry) => entry.parsed.sequence);
+        const minSeq = Math.min(...seqs);
+        const maxSeq = Math.max(...seqs);
+
+        const seedRange: number[] = [];
+        for (let seq = minSeq; seq <= Math.min(maxSeq, minSeq + 40); seq++) seedRange.push(seq);
+        await runLimited(
+            seedRange,
+            6,
+            async (seq) => {
+                const id = `${prefix}${seq}`;
+                const res = await fetchTripExecution(id, signal).catch(() => null);
+                if (res?.payload?.trip?.times?.length) fetched.set(id, res);
+            },
+            signal,
+        );
+
+        const probeDirection = async (startSeq: number, step: -1 | 1) => {
+            let misses = 0;
+            let seq = startSeq;
+            let count = 0;
+            while (seq >= 0 && count < 32 && misses < 3) {
+                const batch: number[] = [];
+                for (let index = 0; index < 4 && seq >= 0 && count < 32; index++, seq += step, count++) {
+                    if (!fetched.has(`${prefix}${seq}`)) batch.push(seq);
+                }
+                if (!batch.length) continue;
+                const results = await Promise.all(
+                    batch.map(async (item) => ({ seq: item, id: `${prefix}${item}`, res: await fetchTripExecution(`${prefix}${item}`, signal).catch(() => null) })),
+                );
+                for (const item of results) {
+                    if (item.res?.payload?.trip?.times?.length) {
+                        fetched.set(item.id, item.res);
+                        misses = 0;
+                    } else {
+                        misses++;
+                    }
+                }
+            }
+        };
+
+        await Promise.all([probeDirection(minSeq - 1, -1), probeDirection(maxSeq + 1, 1)]);
+    }
+
+    const trips = [...fetched.entries()]
+        .map(([executionId, res]) => executionToTripTupleDetailed(executionId, res.payload, warsawDate(res.apiRefMs), feed))
+        .filter((entry): entry is TripTupleDetailed => entry !== null)
+        .sort((a, b) => a[ETripTuple.firstStop][1] - b[ETripTuple.firstStop][1]);
+
+    if (trips.length > 0) brigadeTripsCache.set(cacheKey, { at: Date.now(), trips });
+    return trips;
+};
+
+export const loadWstBrigades = async (signal?: AbortSignal): Promise<CityBrigade[]> => {
+    const feed = await loadFeed();
+    const snapshot = await wstBoardSnapshot(feed, signal);
+    const serviceDate = warsawDate(snapshot.updatedAt);
+    const grouped = new Map<string, { route: RouteTuple; brigade: string; maxSeq: number; seen: Set<string>; start: number; end: number }>();
+
+    for (const executionId of snapshot.executions) {
+        const parsed = parseWstExecutionId(executionId);
+        if (!parsed) continue;
+        const route = routeTupleForLine(parsed.line, "", feed);
+        const key = `${route[ERouteTuple.routeId]}/${parsed.brigade}`;
+        const existing = grouped.get(key) ?? { route, brigade: parsed.brigade, maxSeq: 0, seen: new Set<string>(), start: 0, end: 0 };
+        existing.maxSeq = Math.max(existing.maxSeq, parsed.sequence);
+        existing.seen.add(executionId);
+        grouped.set(key, existing);
+    }
+
+    for (const item of snapshot.boardTrips) {
+        const route = routeTupleForLine(item.line, "", feed);
+        const key = `${route[ERouteTuple.routeId]}/${item.brigade}`;
+        const existing = grouped.get(key);
+        if (!existing) continue;
+        const rows = tripTimes(feed, item.tripId);
+        if (!rows.length) continue;
+        const start = timeMs(serviceDate, rows[0].departure_time);
+        const end = timeMs(serviceDate, rows[rows.length - 1].departure_time);
+        existing.start = existing.start ? Math.min(existing.start, start) : start;
+        existing.end = existing.end ? Math.max(existing.end, end) : end;
+    }
+
+    return [...grouped.values()].map((entry) => ({
+        route: entry.route,
+        brigade: entry.brigade,
+        tripCount: Math.max(entry.seen.size, entry.maxSeq + 1),
+        start: entry.start,
+        end: entry.end,
+        lines: [entry.route],
+    }));
+};
+
+export const loadWstLiveBrigades = async (signal?: AbortSignal): Promise<LiveBrigadeRow[]> => {
+    const feed = await loadFeed();
+    const executions = await wstExecutionCandidates(feed, signal);
+    const loaded = (
+        await runLimited(
+            executions.slice(0, 80),
+            12,
+            (executionId) => loadWstTripExecution(executionId, signal).catch(() => null),
+            signal,
+        )
+    ).filter((entry): entry is Awaited<ReturnType<typeof loadWstTripExecution>> => entry !== null && entry.active && !entry.canceled && !!entry.position);
+
+    return loaded.map((details) => {
+        const [, delayMs, status] = details.stops[details.sequence]?.[1] ?? [];
+        const delay = status === StopDepartureStatus.OnTrip && typeof delayMs === "number" ? delayMs : null;
+        const route = details.trip[ETripTuple.route];
+        const brigade = details.trip[ETripTuple.brigade];
+        const executionId = details.trip[ETripTuple.tripId];
+        return [details.position![EVehiclePosition.id], route[ERouteTuple.routeId], brigade, `WST_EXEC_${executionId}`, delay];
+    });
+};
+
+export const loadWstBrigadeLive = async (routeId: string, brigade: string, signal?: AbortSignal) => {
+    const feed = await loadFeed();
+    const rawRoute = routeIdOf(routeId);
+    const line = routeOf(feed, rawRoute)?.[ERouteTuple.routeName] ?? rawRoute;
+    const executionId = await resolveWstBlockExecution(line, brigade, signal);
+    if (!executionId) return [];
+    const details = await loadWstTripExecution(executionId, signal).catch(() => null);
+    if (!details || !details.active || !details.position) return [];
+    const [, delayMs, status] = details.stops[details.sequence]?.[1] ?? [];
+    const delay = status === StopDepartureStatus.OnTrip && typeof delayMs === "number" ? delayMs : null;
+    return [{ vehicleId: details.position[EVehiclePosition.id], tripId: `WST_EXEC_${executionId}`, delay }];
+};
+
+export const loadWstTrip = async (tripId: string, signal?: AbortSignal): Promise<WstTripDetails> => {
     const rawTripId = tripId.replace(/^WST_/, "");
+    if (rawTripId.startsWith("EXEC_")) {
+        const details = await loadWstTripExecution(rawTripId.slice(5), signal);
+        const route = details.trip[ETripTuple.route];
+        const headsign = details.trip[ETripTuple.headsign];
+        return {
+            shape: details.itinerary[1],
+            route,
+            headsign,
+            stops: details.itinerary[0].map((entry, index) => {
+                const timePoint = details.stops[index];
+                const arrival = timePoint ? timePoint[0][0] + timePoint[0][1] : 0;
+                const departure = timePoint ? timePoint[1][0] + timePoint[1][1] : 0;
+                return [entry[0], entry[1], entry[2], entry[3], entry[4], arrival, departure];
+            }),
+        };
+    }
+    const feed = await loadFeed();
     const trip = feed.trips.find((entry) => entry.trip_id === rawTripId);
     if (!trip) throw new Error("TRIP_NOT_FOUND");
     const date = [...serviceDates(feed).get(trip.service_id) ?? []][0];

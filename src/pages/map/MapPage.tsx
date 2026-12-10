@@ -35,7 +35,7 @@ import { TripSheet } from "@/components/trip/TripSheet";
 import { useTripLive, type TripLiveState } from "@/components/trip/useTripLive";
 import { VehicleSheet } from "@/components/vehicle/VehicleSheet";
 import { decodePolyline6, formatTime } from "@/lib/transit";
-import { wstExecutionVehicleId, wstTripExecutionId } from "@/api/wst";
+import { isWstVehicleId, wstBlockFromVehicleId, wstExecutionVehicleId, wstTripExecutionId } from "@/api/wst";
 import { isLocalStaticRoute } from "@/api/malbus";
 import { vehicleTypeName } from "@/components/departures/VehicleTypeIcon";
 import { stopEtaPopup, stopNamePopup, stopTimePopup } from "@/components/map/popups";
@@ -376,9 +376,13 @@ export default function MapPage() {
     const viewport = useViewport(map);
     const [stopDeparture, setStopDeparture] = useState<StopDepartureTuple | null>(null);
     const selectionActive = !!vehicleId || !!tripId || !!stopId;
-    const features = useMapFeatures(city, viewport, filter.routes, !selectionActive && filter.vehicles.length === 0);
-    const pkpVehicles = usePkpVehicles(city, viewport, !selectionActive && filter.vehicles.length === 0);
-    const watched = useWatchedVehicles(city, selectionActive ? [] : filter.vehicles);
+    const backendWatchedIds = useMemo(() => filter.vehicles.filter((id) => !isWstVehicleId(id)), [filter.vehicles.join(",")]);
+    const wstWatchedIds = useMemo(() => filter.vehicles.filter((id) => isWstVehicleId(id)), [filter.vehicles.join(",")]);
+    const showRoutesWithVehicles = favouritesMode && filter.routes.length > 0;
+    const streamEnabled = !selectionActive && (filter.vehicles.length === 0 || showRoutesWithVehicles);
+    const features = useMapFeatures(city, viewport, filter.routes, streamEnabled);
+    const pkpVehicles = usePkpVehicles(city, viewport, streamEnabled);
+    const watched = useWatchedVehicles(city, selectionActive ? [] : backendWatchedIds);
     const extras = useVehicleExtras(city, settings.colorByDelay);
     const vehicleLive = useTripLive("vehicle", entityCity, vehicleId);
     const tripLive = useTripLive("trip", entityCity, tripId);
@@ -406,14 +410,30 @@ export default function MapPage() {
         if (vehicleId) return vehicleLive.position ? [vehicleLive.position as VehiclePosition] : [];
         if (tripId) return [];
         if (stopId) return stopVehicle ? [stopVehicle as VehiclePosition] : [];
+        const matchesWstWatched = (vehicle: VehiclePosition) => {
+            if (wstWatchedIds.includes(vehicle[EVehiclePosition.id])) return true;
+            const line = vehicle[EVehiclePosition.route][ERouteTuple.routeName];
+            const brigade = vehicle[EVehiclePosition.brigade];
+            return wstWatchedIds.some((id) => {
+                const block = wstBlockFromVehicleId(id);
+                return !!block && block.line === line && block.brigade === brigade;
+            });
+        };
+        const wstWatchedPositions = wstWatchedIds.length ? wstVehicles.filter(matchesWstWatched) : [];
+        const watchedAll = [...watched, ...wstWatchedPositions];
         const wst = filter.routes.length ? wstVehicles.filter((vehicle) => filter.routes.includes(vehicle[EVehiclePosition.route][ERouteTuple.routeId])) : wstVehicles;
-        const base = filter.vehicles.length
-            ? watched
-            : Array.from(
-                  new Map([...pkpVehicles.positions, ...features.positions, ...wst].map((vehicle) => [vehicle[EVehiclePosition.id], vehicle])).values(),
-              );
-        // The backend already filters Kraków lines, but a WST-only filter arrives here unfiltered.
-        const source = filter.routes.length ? base.filter((vehicle) => filter.routes.includes(vehicle[EVehiclePosition.route][ERouteTuple.routeId])) : base;
+        const routeCombined = Array.from(
+            new Map([...pkpVehicles.positions, ...features.positions, ...wst].map((vehicle) => [vehicle[EVehiclePosition.id], vehicle])).values(),
+        );
+        // The backend already filters Kraków lines, but PKP and WST need client-side route filtering.
+        const routeFiltered = filter.routes.length
+            ? routeCombined.filter((vehicle) => filter.routes.includes(vehicle[EVehiclePosition.route][ERouteTuple.routeId]))
+            : routeCombined;
+        const source = filter.vehicles.length
+            ? showRoutesWithVehicles
+                ? Array.from(new Map([...routeFiltered, ...watchedAll].map((vehicle) => [vehicle[EVehiclePosition.id], vehicle])).values())
+                : watchedAll
+            : routeFiltered;
         if (!filter.vehicleTypes.length) return source;
         return source.filter((vehicle) => filter.vehicleTypes.includes(vehicle[EVehiclePosition.route][ERouteTuple.routeType]));
     }, [
@@ -427,6 +447,8 @@ export default function MapPage() {
         pkpVehicles.positions,
         watched,
         wstVehicles,
+        wstWatchedIds,
+        showRoutesWithVehicles,
         filter.vehicleTypes.join(","),
         filter.routes.join(","),
         filter.vehicles.length,
@@ -892,7 +914,7 @@ export default function MapPage() {
                     dark={dark}
                 />
             )}
-            {(!map || (features.loading && !features.positions.length && !selectionActive && filter.vehicles.length === 0)) && <MapLoadingOverlay />}
+            {(!map || (features.loading && !features.positions.length && streamEnabled && (filter.routes.length === 0 || filter.routes.some((routeId) => !isLocalStaticRoute(routeId))))) && <MapLoadingOverlay />}
             <ToastHost />
             <Snackbar
                 open={!!suggested && !selectionActive && !stopId}

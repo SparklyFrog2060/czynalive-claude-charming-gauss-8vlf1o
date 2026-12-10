@@ -5,6 +5,7 @@ import { useParams } from "react-router-dom";
 import { useCity } from "@/api/cities";
 import { ERouteTuple, ETripTuple, RouteType } from "@/api/types";
 import { useApi } from "@/api/useApi";
+import { isWstRoute } from "@/api/wst";
 import { PageHeader, PageTemplate } from "@/components/PageHeader";
 import { RouteChip } from "@/components/departures/RouteChip";
 import { BrigadeData, BrigadeTable } from "@/components/brigades/BrigadeData";
@@ -82,7 +83,11 @@ export default function BrigadePage({ multi = false }: { multi?: boolean }) {
         return base.map((row, index) => ({ ...row, active: index === 0 ? now < tripEnd(row.trip) : now > tripEnd(base[index - 1].trip) && now < tripEnd(row.trip) }));
     }, [tripList, vehicles, isToday, now]);
 
-    const agency = ownRoute ? (cityInfo?.agencies?.[ownRoute[ERouteTuple.routeAgency]]?.name ?? cityInfo?.agencies?.default?.name) : cityInfo?.agencies?.default?.name;
+    const agency = isWstRoute(routeId) || ownRoute?.[ERouteTuple.routeAgency] === "WST"
+        ? "WST Wieliczka"
+        : ownRoute
+          ? (cityInfo?.agencies?.[ownRoute[ERouteTuple.routeAgency]]?.name ?? cityInfo?.agencies?.default?.name)
+          : cityInfo?.agencies?.default?.name;
     const type = ownRoute?.[ERouteTuple.routeType] ?? RouteType.Bus;
     const cityName = cityInfo?.name ?? city;
 

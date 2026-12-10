@@ -34,6 +34,7 @@ import { DATE_PARAM, DateTabs, useBrigadeDate } from "@/components/brigades/Date
 import { filterBrigades, type BrigadeSearchType } from "@/components/brigades/search";
 import { ShareLink } from "@/components/brigades/ShareButton";
 import { VehicleTypeIcon } from "@/components/brigades/VehicleTypeIcon";
+import { formatWstVehicleLabel } from "@/api/wst";
 import { parseVehicleId } from "@/lib/transit";
 import { useSettings } from "@/store/settings";
 
@@ -244,7 +245,7 @@ export default function BrigadeListPage({ multi = false }: { multi?: boolean }) 
                                     {results.slice(0, limit).map((item, index) => {
                                         const routeId = item.route[ERouteTuple.routeId];
                                         const vehicles = liveByBrigade.get(brigadeKey(routeId, item.brigade));
-                                        const vehicleText = vehicles?.map((row) => parseVehicleId(row[0]).number).join(", ");
+                                        const vehicleText = vehicles?.map((row) => formatWstVehicleLabel(row[0]) ?? parseVehicleId(row[0]).number).join(", ");
                                         const operated = vehicleText ? (
                                             <Typography variant="caption" component="span">
                                                 {desktop ? " - " : ""}

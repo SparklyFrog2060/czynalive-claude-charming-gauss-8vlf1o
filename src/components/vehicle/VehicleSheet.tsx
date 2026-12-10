@@ -1,8 +1,12 @@
+import AccessibleIcon from "@mui/icons-material/Accessible";
+import AcUnitIcon from "@mui/icons-material/AcUnit";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import CloseIcon from "@mui/icons-material/Close";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import CreditCardIcon from "@mui/icons-material/CreditCard";
 import GpsFixedIcon from "@mui/icons-material/GpsFixed";
 import GpsOffIcon from "@mui/icons-material/GpsOff";
+import PaymentsIcon from "@mui/icons-material/Payments";
 import ShareIcon from "@mui/icons-material/Share";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
@@ -64,6 +68,13 @@ export const CopyRow = ({ label, value, onCopy }: { label: string; value: string
 );
 
 const BRIGADE_TYPES: number[] = [RouteType.Tram, RouteType.Bus, RouteType.Trolleybus];
+
+const WST_ATTRIBUTE_ICONS: Record<string, { icon: ReactNode; label: string }> = {
+    low_floor: { icon: <AccessibleIcon sx={{ fontSize: "1rem" }} />, label: "stopDetails.lowFloor" },
+    ac: { icon: <AcUnitIcon sx={{ fontSize: "1rem" }} />, label: "stopDetails.airConditioned" },
+    card_payment: { icon: <CreditCardIcon sx={{ fontSize: "1rem" }} />, label: "stopDetails.cardPayment" },
+    cash_payment: { icon: <PaymentsIcon sx={{ fontSize: "1rem" }} />, label: "stopDetails.cashPayment" },
+};
 
 // `?pojazd=` drawer: live vehicle with its trip, fleet data and duty.
 export const VehicleSheet = ({ city, vehicleId, live, hasBack, onClose, onBack, onFitTrip, onFollow, activeStop, onStopSelect, onTripClick, onHeightChange }: Props) => {
@@ -219,22 +230,37 @@ export const VehicleSheet = ({ city, vehicleId, live, hasBack, onClose, onBack, 
                     ) : (
                         <div />
                     )}
-                    {(number || brigade) && (
-                        <PopupInfo
-                            element={
-                                <Typography variant="body2" sx={{ cursor: "pointer" }}>
-                                    {isWst
-                                        ? `${route?.[ERouteTuple.routeName] ?? ""}${brigade ? `/${brigade}` : ""}`
-                                        : `${t("global.numberShort").toLowerCase()} ${number || "-"}${brigade ? `/${brigade}` : ""}`}
-                                </Typography>
-                            }
-                            popupContent={
-                                <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-                                    {!isWst && <CopyRow label={t("global.vehicleNo")} value={number || "-"} onCopy={copy} />}
-                                    {brigade && <CopyRow label={t("global.brigade")} value={`${route?.[ERouteTuple.routeName] ?? ""}/${brigade}`} onCopy={copy} />}
-                                </Box>
-                            }
-                        />
+                    {(number || brigade || (isWst && live.wstAttributes?.length)) && (
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                            {isWst &&
+                                live.wstAttributes?.map((attribute) => {
+                                    const entry = WST_ATTRIBUTE_ICONS[attribute];
+                                    return entry ? (
+                                        <PopupInfo
+                                            key={attribute}
+                                            element={<span style={{ display: "inline-flex", cursor: "pointer" }}>{entry.icon}</span>}
+                                            popupContent={<Typography variant="caption">{t(entry.label)}</Typography>}
+                                        />
+                                    ) : null;
+                                })}
+                            {(number || brigade) && (
+                                <PopupInfo
+                                    element={
+                                        <Typography variant="body2" sx={{ cursor: "pointer" }}>
+                                            {isWst
+                                                ? `${route?.[ERouteTuple.routeName] ?? ""}${brigade ? `/${brigade}` : ""}`
+                                                : `${t("global.numberShort").toLowerCase()} ${number || "-"}${brigade ? `/${brigade}` : ""}`}
+                                        </Typography>
+                                    }
+                                    popupContent={
+                                        <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+                                            {!isWst && <CopyRow label={t("global.vehicleNo")} value={number || "-"} onCopy={copy} />}
+                                            {brigade && <CopyRow label={t("global.brigade")} value={`${route?.[ERouteTuple.routeName] ?? ""}/${brigade}`} onCopy={copy} />}
+                                        </Box>
+                                    }
+                                />
+                            )}
+                        </Box>
                     )}
                 </SheetInfoRow>
                 <SheetInfoRow>
@@ -252,8 +278,8 @@ export const VehicleSheet = ({ city, vehicleId, live, hasBack, onClose, onBack, 
                 sx={{ mb: 1 }}
             >
                 <Tab value="route" label={t("timetables.route")} />
-                {number && <Tab value="vehicle" label={t("global.vehicle")} />}
-                {!isWst && BRIGADE_TYPES.includes(type) && <Tab value="brigade" label={t("brigadeSchedule.brigadeSchedule")} />}
+                {(number || isWst) && <Tab value="vehicle" label={t("global.vehicle")} />}
+                {BRIGADE_TYPES.includes(type) && <Tab value="brigade" label={t("brigadeSchedule.brigadeSchedule")} />}
             </Tabs>
         </>
     );
@@ -282,14 +308,23 @@ export const VehicleSheet = ({ city, vehicleId, live, hasBack, onClose, onBack, 
                                 ))}
                             </div>
                         ))}
-                    {tab === "vehicle" && <VehicleInfoTab city={live.city} vehicleId={vehicleId} brigade={brigade} />}
+                    {tab === "vehicle" && (
+                        <VehicleInfoTab
+                            city={live.city}
+                            vehicleId={vehicleId}
+                            brigade={brigade}
+                            routeName={route?.[ERouteTuple.routeName] ?? wstBlock?.line}
+                            wstAttributes={live.wstAttributes}
+                        />
+                    )}
                     {tab === "brigade" && routeId && (
                         <BrigadeTab
                             city={live.city}
                             routeId={routeId}
                             brigade={brigade}
-                            currentTripId={live.trip?.[ETripTuple.tripId]}
+                            currentTripId={isWst && live.trip?.[ETripTuple.tripId] ? `WST_EXEC_${live.trip[ETripTuple.tripId]}` : live.trip?.[ETripTuple.tripId]}
                             vehicleId={vehicleId}
+                            seedExecutionId={wstExecutionIdFromVehicleId(vehicleId) ?? (isWst ? live.trip?.[ETripTuple.tripId] : undefined)}
                             delay={hasDelay ? currentPoint![1] : null}
                             onTripClick={(tripRef) => onTripClick(tripRef, live.city)}
                         />

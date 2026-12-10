@@ -29,7 +29,7 @@ import { useCity } from "@/api/cities";
 import { cityGet } from "@/api/client";
 import { ALIGHT, ERouteTuple, EStopTuple, EVehiclePosition, type Point, type RouteTuple, type StopTuple, type VehiclePosition } from "@/api/types";
 import { useApi } from "@/api/useApi";
-import { isWstRoute, loadWstRouteDetails, loadWstStopTimetable, loadWstTrip } from "@/api/wst";
+import { isWstRoute, loadWstAlerts, loadWstRouteDetails, loadWstStopTimetable, loadWstTrip } from "@/api/wst";
 import { isLocalStaticRoute, isMalBusRoute, loadMalBusRouteDetails, loadMalBusStopTimetable, loadMalBusTrip } from "@/api/malbus";
 import { fetchCityAlerts } from "@/components/alerts/api";
 import { typeIcons, vehicleTypeName } from "@/components/departures/VehicleTypeIcon";
@@ -399,7 +399,12 @@ export default function RouteTimetablePage() {
         [dataCity, tripRef, local, routeId],
     );
     const vehicles = useRouteVehicles(dataCity, routeId ? [routeId] : [], directionIndex, !!details.data && !local);
-    const alerts = useApi(local ? null : (signal) => fetchCityAlerts(dataCity, signal), [dataCity, local]);
+    const alerts = useApi(
+        isMalBusRoute(routeId)
+            ? null
+            : (signal) => (isWstRoute(routeId) ? loadWstAlerts(signal) : fetchCityAlerts(dataCity, signal)),
+        [dataCity, routeId],
+    );
 
     const [activeIndex, setActiveIndex] = useState(0);
     const [showVehicles, setShowVehicles] = useState(true);

@@ -1,5 +1,5 @@
 import { virtualCitiesOf } from "@/api/virtualCities";
-import { loadWstRoutes } from "@/api/wst";
+import { formatWstVehicleLabel, loadWstRoutes, wstBlockVehicleId } from "@/api/wst";
 import { isLocalStaticRoute, loadMalBusRoutes } from "@/api/malbus";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus";
@@ -186,11 +186,12 @@ const TabLabel = ({ label, count }: { label: string; count: number }) => (
 );
 
 const vehicleChip = (vehicleId: string, onClick?: () => void) => {
+    const wstLabel = formatWstVehicleLabel(vehicleId);
     const { number, type } = parseVehicleId(vehicleId);
     return (
         <Chip
             key={vehicleId}
-            label={number}
+            label={wstLabel ? `WST ${wstLabel}` : number}
             icon={<span style={{ display: "inline-flex", marginLeft: 6 }}>{typeIcons(type).chipIcon}</span>}
             size="small"
             className={`bg-${vehicleTypeName(type)} text-white`}
@@ -202,8 +203,24 @@ const vehicleChip = (vehicleId: string, onClick?: () => void) => {
 
 type PositionSearch = [VehiclePosition, string, string][];
 
+const wstFilterId = (vehicle: VehiclePosition) => {
+    const line = vehicle[EVehiclePosition.route][ERouteTuple.routeName];
+    const brigade = vehicle[EVehiclePosition.brigade];
+    return brigade ? wstBlockVehicleId(line, brigade) : vehicle[EVehiclePosition.id];
+};
+
 // "Pojazdy" tab: chosen vehicles, live search by fleet number and manual entry.
-const VehiclesTab = ({ city, selected, onChange }: { city: string; selected: string[]; onChange: (next: string[]) => void }) => {
+const VehiclesTab = ({
+    city,
+    selected,
+    wstVehicles,
+    onChange,
+}: {
+    city: string;
+    selected: string[];
+    wstVehicles: VehiclePosition[];
+    onChange: (next: string[]) => void;
+}) => {
     const { t } = useTranslation();
     const dark = useThemeMode() === "dark";
     const [expanded, setExpanded] = useState(false);
@@ -231,10 +248,35 @@ const VehiclesTab = ({ city, selected, onChange }: { city: string; selected: str
 
     const toggle = (vehicleId: string) => onChange(selected.includes(vehicleId) ? selected.filter((id) => id !== vehicleId) : [...selected, vehicleId]);
     const shown = expanded ? selected : selected.slice(0, 4);
+    const wstMatches = useMemo(() => {
+        const needle = query.trim().toUpperCase();
+        const unique = new Map<string, { id: string; label: string; routeName: string; brigade: string; type: number }>();
+        for (const vehicle of wstVehicles) {
+            const route = vehicle[EVehiclePosition.route];
+            const routeName = route[ERouteTuple.routeName];
+            const brigade = vehicle[EVehiclePosition.brigade];
+            const label = brigade ? `${routeName}/${brigade}` : routeName;
+            const id = wstFilterId(vehicle);
+            if (!unique.has(id)) unique.set(id, { id, label, routeName, brigade, type: route[ERouteTuple.routeType] });
+        }
+        const items = [...unique.values()].sort((a, b) => collator.compare(a.label, b.label));
+        if (!needle) return items;
+        return items.filter(
+            (item) =>
+                item.label.toUpperCase().includes(needle) ||
+                item.routeName.toUpperCase().includes(needle) ||
+                item.brigade.toUpperCase().includes(needle) ||
+                "WST".includes(needle),
+        );
+    }, [wstVehicles, query]);
     const addManual = () => {
         const number = manualNumber.trim();
         if (!number) return;
-        const vehicleId = `${manualType}:${number}`;
+        const slash = number.indexOf("/");
+        const vehicleId =
+            city === "krakow" && manualType === RouteType.Bus && slash > 0
+                ? wstBlockVehicleId(number.slice(0, slash).trim().toUpperCase(), number.slice(slash + 1).trim())
+                : `${manualType}:${number}`;
         if (!selected.includes(vehicleId)) onChange([...selected, vehicleId]);
         setManualNumber("");
     };
@@ -293,7 +335,7 @@ const VehiclesTab = ({ city, selected, onChange }: { city: string; selected: str
                         slotProps={{ input: { endAdornment: <ClearButton visible={query !== ""} onClear={() => setQuery("")} /> }, inputLabel: { shrink: true } }}
                     />
                 </form>
-                {query.length > 0 && debounced.length > 0 && debounced.length < MIN_SEARCH && (
+                {query.length > 0 && debounced.length > 0 && debounced.length < MIN_SEARCH && wstMatches.length === 0 && (
                     <Typography variant="subtitle2" noWrap sx={{ my: "10px 0 5px" }}>
                         {t("global.atLeastXChars", { count: MIN_SEARCH })}
                     </Typography>
@@ -306,18 +348,43 @@ const VehiclesTab = ({ city, selected, onChange }: { city: string; selected: str
                         <Skeleton animation="wave" variant="text" height={50} />
                     </div>
                 )}
-                {results && results.length === 0 && debounced === query.trim() && (
+                {results && results.length === 0 && wstMatches.length === 0 && debounced === query.trim() && (
                     <Typography variant="subtitle2" noWrap sx={{ my: "10px 0 5px" }}>
                         {t("global.nothingFound")}
                     </Typography>
                 )}
-                {results && results.length > 0 && (
+                {((results && results.length > 0) || (query.trim().length > 0 && wstMatches.length > 0)) && (
                     <Box>
                         <Typography variant="subtitle2" noWrap sx={{ my: "10px 0 5px" }}>
                             {t("global.searchResults")}:
                         </Typography>
                         <List dense>
-                            {results.map(([position]) => {
+                            {wstMatches.map((item) => {
+                                const isSelected = selected.includes(item.id);
+                                return (
+                                    <Box key={item.id}>
+                                        <ListItemButton onClick={() => toggle(item.id)}>
+                                            <ListItemIcon>
+                                                <VehicleTypeChip types={[item.type]} />
+                                            </ListItemIcon>
+                                            <ListItemText
+                                                primary={
+                                                    <Typography variant="body1">
+                                                        WST {item.label}
+                                                    </Typography>
+                                                }
+                                            />
+                                            <ListItemSecondaryAction>
+                                                <IconButton size="large" onClick={() => toggle(item.id)}>
+                                                    {isSelected ? <RemoveCircleOutlineIcon /> : <AddCircleOutlineIcon />}
+                                                </IconButton>
+                                            </ListItemSecondaryAction>
+                                        </ListItemButton>
+                                        <Divider sx={{ opacity: "0.6" }} />
+                                    </Box>
+                                );
+                            })}
+                            {(results ?? []).map(([position]) => {
                                 const vehicleId = position[EVehiclePosition.id];
                                 const { number } = parseVehicleId(vehicleId);
                                 const type = position[EVehiclePosition.route][ERouteTuple.routeType];
@@ -346,6 +413,28 @@ const VehiclesTab = ({ city, selected, onChange }: { city: string; selected: str
                                 );
                             })}
                         </List>
+                    </Box>
+                )}
+                {!query.trim() && wstMatches.length > 0 && (
+                    <Box sx={{ mt: 2 }}>
+                        <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                            WST Wieliczka ({wstMatches.length}):
+                        </Typography>
+                        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                            {wstMatches.map((item) => {
+                                const isSelected = selected.includes(item.id);
+                                return (
+                                    <Chip
+                                        key={item.id}
+                                        label={item.label}
+                                        size="small"
+                                        variant={isSelected ? "filled" : "outlined"}
+                                        color={isSelected ? "primary" : "default"}
+                                        onClick={() => toggle(item.id)}
+                                    />
+                                );
+                            })}
+                        </Box>
                     </Box>
                 )}
             </Box>
@@ -564,7 +653,7 @@ export const FilterDialog = ({ open, city, value, wstVehicles, showStops, onClos
                             )}
                         </Box>
                     ))}
-                {tab === "vehicles" && <VehiclesTab city={city} selected={vehicles} onChange={setVehicles} />}
+                {tab === "vehicles" && <VehiclesTab city={city} selected={vehicles} wstVehicles={wstVehicles} onChange={setVehicles} />}
             </DialogContent>
             <DialogActions sx={{ justifyContent: "space-between", paddingBottom: "calc(8px + env(safe-area-inset-bottom, 0))" }}>
                 <div>

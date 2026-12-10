@@ -1,5 +1,7 @@
 import { ApiError, cityGet } from "@/api/client";
 import { EBrigadeTuple, ERouteTuple, type BrigadeTuple, type RouteTuple, type TripTupleDetailed } from "@/api/types";
+import { isWstRoute, loadWstBrigades, loadWstBrigadeTrips, loadWstLiveBrigades } from "@/api/wst";
+import { todayDateIndex } from "@/lib/transit";
 
 // One duty of the whole city: own route, brigade, trips, first departure, last arrival and every line it runs on.
 export type CityBrigade = {
@@ -44,19 +46,23 @@ export const fetchCityBrigades = async (
     signal?: AbortSignal,
     onProgress?: (partial: CityBrigades, done: number, total: number) => void,
 ): Promise<CityBrigades> => {
+    const wstPromise = city === "krakow" && date === todayDateIndex("Europe/Warsaw") ? loadWstBrigades(signal).catch(() => [] as CityBrigade[]) : Promise.resolve([] as CityBrigade[]);
     try {
-        const response = await cityGet<CncBrigadesResponse>(city, `/cnc/brigades/${date}`, undefined, signal);
+        const [response, wstBrigades] = await Promise.all([cityGet<CncBrigadesResponse>(city, `/cnc/brigades/${date}`, undefined, signal), wstPromise]);
         if (Array.isArray(response?.brigades)) {
             return {
                 linesKnown: true,
-                brigades: response.brigades.map(([route, brigade, tripCount, start, end, lines]) => ({
-                    route: response.routes[route],
-                    brigade,
-                    tripCount,
-                    start,
-                    end,
-                    lines: lines.map((line) => response.routes[line]),
-                })),
+                brigades: [
+                    ...response.brigades.map(([route, brigade, tripCount, start, end, lines]) => ({
+                        route: response.routes[route],
+                        brigade,
+                        tripCount,
+                        start,
+                        end,
+                        lines: lines.map((line) => response.routes[line]),
+                    })),
+                    ...wstBrigades,
+                ],
             };
         }
     } catch (error) {
@@ -94,20 +100,28 @@ export const fetchCityBrigades = async (
         },
         signal,
     );
-    return { brigades, linesKnown: false };
+    const wstBrigades = await wstPromise;
+    return { brigades: [...brigades, ...wstBrigades], linesKnown: false };
 };
 
 export const fetchLiveBrigades = async (city: string, signal?: AbortSignal): Promise<LiveBrigadeRow[]> => {
+    const wstPromise = city === "krakow" ? loadWstLiveBrigades(signal).catch(() => [] as LiveBrigadeRow[]) : Promise.resolve([] as LiveBrigadeRow[]);
     try {
-        return await cityGet<LiveBrigadeRow[]>(city, "/cnc/brigades/live", undefined, signal);
+        const [rows, wstRows] = await Promise.all([cityGet<LiveBrigadeRow[]>(city, "/cnc/brigades/live", undefined, signal), wstPromise]);
+        return [...rows, ...wstRows];
     } catch (error) {
         if (signal?.aborted) throw error;
-        return [];
+        return wstPromise;
     }
 };
 
-export const fetchBrigadeTrips = (city: string, routeId: string, brigade: string, date: number, signal?: AbortSignal) =>
-    cityGet<TripTupleDetailed[]>(city, `/brigades/${encodeURIComponent(routeId)}/${encodeURIComponent(brigade)}/${date}`, undefined, signal);
+export const fetchBrigadeTrips = async (city: string, routeId: string, brigade: string, date: number, signal?: AbortSignal, seedExecutionId?: string) => {
+    if (isWstRoute(routeId)) {
+        if (date !== todayDateIndex("Europe/Warsaw")) return [];
+        return loadWstBrigadeTrips(routeId, brigade, signal, seedExecutionId);
+    }
+    return cityGet<TripTupleDetailed[]>(city, `/brigades/${encodeURIComponent(routeId)}/${encodeURIComponent(brigade)}/${date}`, undefined, signal);
+};
 
 export const compareNatural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 

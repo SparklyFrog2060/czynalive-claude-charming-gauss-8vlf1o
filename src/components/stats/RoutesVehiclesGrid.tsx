@@ -45,12 +45,14 @@ const VehicleEntry = memo(({ vehicle, city, duplicateBrigade }: { vehicle: LiveV
             </Typography>
         </Box>
     );
+    const showBrigadeInline = vehicle.vehicleNo === "—" && !!vehicle.brigade;
+    const linkLabel = showBrigadeInline ? `${vehicle.route[ERouteTuple.routeName]}/${vehicle.brigade}` : vehicle.vehicleNo;
     return (
         <Box sx={{ display: "inline-flex", flexDirection: "row", gap: "4px", alignItems: "center", justifyContent: "space-around" }}>
             <MuiLink component={Link} to={mapVehicleUrl(city, vehicle.id)} sx={{ minWidth: "40px" }}>
-                {vehicle.vehicleNo}
+                {linkLabel}
             </MuiLink>
-            {vehicle.brigade && (
+            {vehicle.brigade && !showBrigadeInline && (
                 <Typography
                     variant="caption"
                     sx={{

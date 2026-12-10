@@ -38,7 +38,7 @@ const StatsTiles = ({ city, stats }: { city: string; stats: DelayStats }) => {
                 <Link to={mapVehicleUrl(city, vehicle.id)} style={{ color: "var(--primary)" }}>
                     {vehicle.route[2]} {vehicle.headsign}
                     <br />
-                    (#{vehicle.vehicleNo})
+                    {vehicle.vehicleNo === "—" && vehicle.brigade ? `(${vehicle.route[2]}/${vehicle.brigade})` : `(#${vehicle.vehicleNo})`}
                 </Link>
             </Typography>
         );
