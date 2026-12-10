@@ -359,3 +359,9 @@ J1,SUNDAY,SUNDAY_40502661,Wieliczka Centrum Dw.,0,shape_8
 Z1,SUNDAY,SUNDAY_40502717,Węgrzce Wielkie Pętla,0,shape_4
 J1,SUNDAY,SUNDAY_40502660,Wieliczka Centrum Dw.,0,shape_8
 J1,SUNDAY,SUNDAY_40502662,Wieliczka Centrum Dw.,0,shape_8
+R3,SCHOOL,R3_SCHOOL_F1,Raciborsko Szkoła,0,shape_26
+R3,SCHOOL,R3_SCHOOL_F2,Raciborsko Szkoła,0,shape_26
+R3,SCHOOL,R3_SCHOOL_F3,Raciborsko Szkoła,0,shape_26
+R3,SCHOOL,R3_SCHOOL_R1,Sułów Przy Lesie,1,shape_27
+R3,SCHOOL,R3_SCHOOL_R2,Sułów Przy Lesie,1,shape_27
+R3,SCHOOL,R3_SCHOOL_R3,Sułów Przy Lesie,1,shape_27

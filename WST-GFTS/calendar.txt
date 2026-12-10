@@ -2,3 +2,4 @@ service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,e
 WEEKDAY,1,1,1,1,1,0,0,20260101,20271231
 SATURDAY,0,0,0,0,0,1,0,20260101,20271231
 SUNDAY,0,0,0,0,0,0,1,20260101,20271231
+SCHOOL,1,1,1,1,1,0,0,20260902,20270625
